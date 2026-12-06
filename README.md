@@ -58,6 +58,11 @@ $ mcp-server-docs-search search "how do I rotate api keys" --root examples/docs 
    Every API key gets 600 requests per minute. When you go over, the API returns HTTP 429 with a `Retry-After` header.
 ```
 
+To inspect the index, run `mcp-server-docs-search list --root ./docs`. It prints
+each document path and its headings. Use `--path-glob 'guides/*'` to select paths,
+repeat `--exclude` to skip files, or add `--format json` for an array of
+`{path, headings}` objects (an empty index returns `[]`).
+
 For scripts and editor integrations, `--format json` returns the same results as a JSON array of objects with `path`, `heading`, `start_line`, `end_line`, `score`, and `snippet` (prints `[]` when nothing matches):
 
 ```bash

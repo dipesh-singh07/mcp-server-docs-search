@@ -32,6 +32,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--root", default=".")
     r.add_argument("--exclude", action="append", default=None)
     r.add_argument("--heading", default=None, help="Section heading, or 'Parent > Child' breadcrumb")
+    listing = sub.add_parser("list", help="List indexed documents and their headings")
+    listing.add_argument("--root", default=".")
+    listing.add_argument("--exclude", action="append", default=None)
+    listing.add_argument("--path-glob", help="Only list documents matching this glob")
+    listing.add_argument("--format", choices=["text", "json"], default="text")
     return p
 
 
@@ -42,6 +47,19 @@ def main(argv: list[str] | None = None) -> int:
     except DocsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.command == "list":
+        docs = index.list_docs(args.path_glob)
+        if args.format == "json":
+            print(json.dumps([{"path": path, "headings": headings}
+                              for path, headings in docs.items()], indent=2))
+        elif docs:
+            for path, headings in docs.items():
+                print(path)
+                for heading in headings:
+                    print(f"  - {heading}")
+        else:
+            print("(no docs found)")
+        return 0
     if args.command == "read":
         try:
             text = index.read(args.path, args.heading)

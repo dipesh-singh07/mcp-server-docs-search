@@ -64,15 +64,10 @@ def call_tool(index: DocsIndex, name: str, args: dict[str, Any]) -> dict[str, An
         if name == "read_doc":
             return _text(index.read(str(args["path"]), args.get("heading")))
         if name == "list_docs":
-            import fnmatch
-            index.refresh()
-            glob = args.get("path_glob")
             lines = []
-            for rel in index.doc_paths:
-                if glob and not fnmatch.fnmatch(rel, glob):
-                    continue
-                lines.append(rel)
-                lines.extend(f"  - {s.heading}" for s in index.sections if s.path == rel and s.heading)
+            for path, headings in index.list_docs(args.get("path_glob")).items():
+                lines.append(path)
+                lines.extend(f"  - {heading}" for heading in headings)
             return _text("\n".join(lines) or "(no docs found)")
     except KeyError as exc:
         return _text(f"missing required argument: {exc.args[0]}", True)

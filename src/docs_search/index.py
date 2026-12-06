@@ -315,6 +315,18 @@ class DocsIndex:
     def doc_paths(self) -> list[str]:
         return [rel for rel, _, _ in self._signature]
 
+    def list_docs(self, path_glob: str | None = None) -> dict[str, list[str]]:
+        """Return matching document paths and their headings in index order."""
+        self.refresh()
+        headings: dict[str, list[str]] = {
+            path: [] for path in self.doc_paths
+            if not path_glob or fnmatch.fnmatch(path, path_glob)
+        }
+        for section in self.sections:
+            if section.heading and section.path in headings:
+                headings[section.path].append(section.heading)
+        return headings
+
     def search(self, query: str, top_k: int = 5, path_glob: str | None = None) -> list[tuple[float, Section]]:
         self.refresh()
         terms = list(dict.fromkeys(tokenize(query)))
