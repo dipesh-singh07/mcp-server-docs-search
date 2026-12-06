@@ -145,6 +145,7 @@ Thanks to everyone who has contributed:
 - [@suirindo](https://github.com/suirindo) — ranking test for multi-word headings
 - [@hasan2733](https://github.com/hasan2733) — `search --format json`, HTML comment stripping, `--path-glob`, image alt-text indexing, and the `read` CLI command
 - [@Abh-ui925](https://github.com/Abh-ui925) — Setext Markdown headings
+- [@s1reyash](https://github.com/s1reyash) — `search --snippet-width`
 
 ## License
 
