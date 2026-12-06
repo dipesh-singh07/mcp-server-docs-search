@@ -83,6 +83,7 @@ mcp-server-docs-search search "how do I rotate api keys" --root ./docs --format 
 
 - Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root`, skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB.
 - Skips leading YAML front matter delimited by `---` when indexing, preserving the original line numbers.
+- Treats Markdown image alt text (and an optional title) as searchable words when indexing, so a term that only appears in a figure like `![Rotate access keys](images/rotate.png)` finds the page. The image path itself is not indexed, the source file is unchanged, and line numbers still match. Image markup inside fenced code blocks is dropped from the indexed text instead, so a code example showing image syntax does not match — the rest of the fenced code is still indexed as normal.
 - Splits `.rst` files at underlined section headings and Markdown files (`.md`, `.mdx`, `.markdown`) at both ATX (`# Heading`) and Setext (underlined) headings. Headings inside fenced code blocks are ignored, and standalone horizontal rules are not treated as headings. Results include the heading breadcrumb.
 - Ranks with BM25 (k1 = 1.5, b = 0.75). Heading words count double, and identifiers like `max_tokens` match both whole and in parts.
 - Re-indexes automatically when a doc is added, removed, or edited, so the agent never searches stale docs.

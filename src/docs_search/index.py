@@ -104,6 +104,45 @@ def _rst_headings(lines: list[str]) -> Iterator[tuple[int, int, str, int]]:
             yield i, level, title, 2
 
 
+_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)|!\[([^\]]*)\]\[[^\]]*\]")
+_IMAGE_TITLE = re.compile(r"""^[^ \t]+\s+(?:["']([^"']+)["']|\(([^)]+)\))$""")
+
+
+def _image_replacement(match: re.Match[str]) -> str:
+    alt = (match.group(1) or match.group(3) or "").strip()
+    dest = match.group(2) or ""
+    title_match = _IMAGE_TITLE.match(dest.strip())
+    title = ""
+    if title_match:
+        title = title_match.group(1) or title_match.group(2) or ""
+    return " ".join(part for part in (alt, title) if part)
+
+
+def _expand_image_alt_text(lines: list[str]) -> list[str]:
+    """Replace Markdown image markup with its alt text and optional title.
+
+    One output line per input line, so line numbers still match the source
+    file. Only the alt text (and title) become searchable words; the image
+    path itself is not indexed. Inside fenced code blocks the markup is
+    dropped instead of expanded: the raw ``![alt](url)`` text would
+    otherwise leak the alt words into the index, so a code example showing
+    image syntax must not match. The rest of the fenced code is left
+    untouched and stays searchable as before.
+    """
+    expanded: list[str] = []
+    in_fence = False
+    for line in lines:
+        if _FENCE.match(line):
+            in_fence = not in_fence
+            expanded.append(line)
+            continue
+        if in_fence:
+            expanded.append(_IMAGE.sub("", line))
+            continue
+        expanded.append(_IMAGE.sub(_image_replacement, line))
+    return expanded
+
+
 def split_sections(path: str, text: str) -> list[Section]:
     """Split one document at Markdown or reStructuredText section headings."""
     lines = text.splitlines()
@@ -120,6 +159,11 @@ def split_sections(path: str, text: str) -> list[Section]:
 
     is_markdown = path.lower().endswith((".md", ".mdx", ".markdown"))
 
+    # Section text is built from the expanded lines so image alt text is
+    # searchable (and shows up in snippets); headings and line numbers
+    # still come from the original lines, and read() returns raw text.
+    display = _expand_image_alt_text(lines) if is_markdown else lines
+
     headings = (
         _rst_headings(lines)
         if is_rst
@@ -128,7 +172,7 @@ def split_sections(path: str, text: str) -> list[Section]:
     cur_heading, cur_start = "", body_start
 
     def flush(end: int) -> None:
-        body = "\n".join(lines[body_start:end]).strip()
+        body = "\n".join(display[body_start:end]).strip()
         if body or cur_heading:
             sections.append(Section(path, cur_heading, cur_start + 1, end, body))
 

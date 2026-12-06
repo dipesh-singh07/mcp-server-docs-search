@@ -268,3 +268,63 @@ def test_atx_heading_does_not_consume_following_horizontal_rule():
 
     assert [s.heading for s in secs] == ["Heading"]
     assert secs[0].text == "---\nContent"
+
+def test_search_matches_image_alt_text_and_title(tmp_path):
+    (tmp_path / "guide.md").write_text(
+        "# Setup\n"
+        "General setup notes.\n"
+        '![Rotate access keys](images/credential-rotation.png "Key rotation diagram")\n',
+        encoding="utf-8",
+    )
+    idx = DocsIndex(tmp_path)
+
+    hit = idx.search("rotate access keys")[0][1]
+    assert hit.heading == "Setup"
+    assert "Rotate access keys" in hit.text
+    assert "Key rotation diagram" in idx.search("rotation diagram")[0][1].text
+    assert "rotate" in snippet(hit, "rotate access keys").lower()
+    assert idx.search("credential") == []  # the image path itself is not indexed
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_search_ignores_image_alt_text_inside_code_fence(tmp_path, fence):
+    (tmp_path / "guide.md").write_text(
+        "# Setup\n"
+        f"{fence}\n"
+        "![Rotate access keys](images/rotate.png)\n"
+        f"{fence}\n",
+        encoding="utf-8",
+    )
+    assert DocsIndex(tmp_path).search("rotate access keys") == []
+
+
+def test_search_image_alt_text_keeps_line_numbers(tmp_path):
+    text = (
+        "# Setup\n"
+        "General setup notes.\n"
+        "\n"
+        "![Rotate access keys](images/rotate.png)\n"
+        "More notes.\n"
+    )
+    (tmp_path / "guide.md").write_text(text, encoding="utf-8")
+    idx = DocsIndex(tmp_path)
+
+    hit = idx.search("rotate access keys")[0][1]
+    assert (hit.heading, hit.start_line, hit.end_line) == ("Setup", 1, 5)
+    assert "Rotate access keys" in hit.text
+    assert "![" not in hit.text
+    assert idx.read("guide.md") == text  # the source file is unchanged
+
+
+def test_split_sections_expands_image_alt_text():
+    text = (
+        "# Guide\n"
+        "![Architecture overview](diagrams/arch.png 'System layout')\n"
+        "![Logo][logo]\n"
+        "![](images/blank.png)\n"
+    )
+    sec, = split_sections("x.md", text)
+
+    assert sec.text == "Architecture overview System layout\nLogo"
+    assert "![" not in sec.text
+    assert sec.start_line == 1 and sec.end_line == 4
