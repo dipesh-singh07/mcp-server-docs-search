@@ -25,6 +25,11 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--exclude", action="append", default=None)
     q.add_argument("-k", "--top-k", type=int, default=5)
     q.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
+    r = sub.add_parser("read", help="Read a doc, or one section of it (no MCP client needed)")
+    r.add_argument("path", help="Doc path relative to --root")
+    r.add_argument("--root", default=".")
+    r.add_argument("--exclude", action="append", default=None)
+    r.add_argument("--heading", default=None, help="Section heading, or 'Parent > Child' breadcrumb")
     return p
 
 
@@ -35,6 +40,14 @@ def main(argv: list[str] | None = None) -> int:
     except DocsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.command == "read":
+        try:
+            text = index.read(args.path, args.heading)
+        except DocsError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(text.rstrip("\n") + "\n", end="")
+        return 0
     if args.command == "search":
         hits = index.search(args.query, args.top_k)
         if args.format == "json":

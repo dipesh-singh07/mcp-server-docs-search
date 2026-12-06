@@ -64,6 +64,15 @@ For scripts and editor integrations, `--format json` returns the same results as
 mcp-server-docs-search search "how do I rotate api keys" --root ./docs --format json
 ```
 
+Read a whole doc, or just one section, from the terminal (same as the `read_doc` tool):
+
+```bash
+mcp-server-docs-search read guides/rate-limits.md --root ./docs
+mcp-server-docs-search read guides/rate-limits.md --root ./docs --heading "Retrying"
+```
+
+`--heading` takes a section heading or a `Parent > Child` breadcrumb. A missing doc or heading prints `error: ...` and exits with code 2.
+
 `read_doc` over stdio, fetching just one section:
 
 ```text
