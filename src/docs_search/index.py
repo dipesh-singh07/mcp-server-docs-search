@@ -148,6 +148,45 @@ def _strip_html_comments(lines: list[str]) -> list[str]:
     return visible
 
 
+_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)|!\[([^\]]*)\]\[[^\]]*\]")
+_IMAGE_TITLE = re.compile(r"""^[^ \t]+\s+(?:["']([^"']+)["']|\(([^)]+)\))$""")
+
+
+def _image_replacement(match: re.Match[str]) -> str:
+    alt = (match.group(1) or match.group(3) or "").strip()
+    dest = match.group(2) or ""
+    title_match = _IMAGE_TITLE.match(dest.strip())
+    title = ""
+    if title_match:
+        title = title_match.group(1) or title_match.group(2) or ""
+    return " ".join(part for part in (alt, title) if part)
+
+
+def _expand_image_alt_text(lines: list[str]) -> list[str]:
+    """Replace Markdown image markup with its alt text and optional title.
+
+    One output line per input line, so line numbers still match the source
+    file. Only the alt text (and title) become searchable words; the image
+    path itself is not indexed. Inside fenced code blocks the markup is
+    dropped instead of expanded: the raw ``![alt](url)`` text would
+    otherwise leak the alt words into the index, so a code example showing
+    image syntax must not match. The rest of the fenced code is left
+    untouched and stays searchable as before.
+    """
+    expanded: list[str] = []
+    in_fence = False
+    for line in lines:
+        if _FENCE.match(line):
+            in_fence = not in_fence
+            expanded.append(line)
+            continue
+        if in_fence:
+            expanded.append(_IMAGE.sub("", line))
+            continue
+        expanded.append(_IMAGE.sub(_image_replacement, line))
+    return expanded
+
+
 def split_sections(path: str, text: str) -> list[Section]:
     """Split one document at Markdown or reStructuredText section headings."""
     lines = text.splitlines()
@@ -164,10 +203,12 @@ def split_sections(path: str, text: str) -> list[Section]:
 
     is_markdown = path.lower().endswith((".md", ".mdx", ".markdown"))
 
-    # Strip HTML comments for indexing only. ``visible`` has exactly one
-    # line per source line, so start/end line numbers cannot shift, and
-    # DocsIndex.read still slices the raw file text.
+    # Strip HTML comments, then (for Markdown) expand image alt text.
+    # Each step keeps one output line per source line, so start/end line
+    # numbers cannot shift, and DocsIndex.read still slices the raw file.
     visible = _strip_html_comments(lines)
+    display = _expand_image_alt_text(visible) if is_markdown else visible
+
 
     headings = (
         _rst_headings(visible)
@@ -177,7 +218,7 @@ def split_sections(path: str, text: str) -> list[Section]:
     cur_heading, cur_start = "", body_start
 
     def flush(end: int) -> None:
-        body = "\n".join(visible[body_start:end]).strip()
+        body = "\n".join(display[body_start:end]).strip()
         if body or cur_heading:
             sections.append(Section(path, cur_heading, cur_start + 1, end, body))
 
