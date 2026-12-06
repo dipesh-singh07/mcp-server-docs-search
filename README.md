@@ -72,6 +72,16 @@ mcp-server-docs-search search "api keys" --root ./docs --path-glob "guides/*"
 
 It works with both `--format text` and `--format json`. A glob that matches nothing prints `No matching sections.` (or `[]` with `--format json`) and exits with status 1.
 
+Read a whole doc, or just one section, from the terminal (same as the `read_doc` tool):
+
+```bash
+mcp-server-docs-search read guides/rate-limits.md --root ./docs
+mcp-server-docs-search read guides/rate-limits.md --root ./docs --heading "Retrying"
+```
+
+`--heading` takes a section heading or a `Parent > Child` breadcrumb. A missing doc or heading prints `error: ...` and exits with code 2.
+
+
 `read_doc` over stdio, fetching just one section:
 
 ```text

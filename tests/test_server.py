@@ -113,6 +113,30 @@ def test_cli_search_rst(capsys):
     assert excerpt.strip() == "The dawn express skips the junction."
 
 
+def test_cli_read_whole_file(capsys):
+    assert main(["read", "guides/rate-limits.md", "--root", str(EXAMPLES)]) == 0
+    assert capsys.readouterr().out == (EXAMPLES / "guides/rate-limits.md").read_text()
+
+
+def test_cli_read_section(capsys):
+    assert main(["read", "guides/rate-limits.md", "--root", str(EXAMPLES), "--heading", "Retrying"]) == 0
+    out = capsys.readouterr().out
+    assert out == "## Retrying\n\nBack off exponentially and respect `Retry-After`. Batch endpoints count as one request.\n"
+    # Full breadcrumb form reads the same section.
+    assert main(["read", "guides/rate-limits.md", "--root", str(EXAMPLES), "--heading", "Rate limits > Retrying"]) == 0
+    assert capsys.readouterr().out == out
+
+
+def test_cli_read_missing_doc(capsys):
+    assert main(["read", "guides/nope.md", "--root", str(EXAMPLES)]) == 2
+    assert "error: no such doc: 'guides/nope.md'" in capsys.readouterr().err
+
+
+def test_cli_read_missing_heading(capsys):
+    assert main(["read", "guides/rate-limits.md", "--root", str(EXAMPLES), "--heading", "Nope"]) == 2
+    assert "error: heading 'Nope' not found in guides/rate-limits.md" in capsys.readouterr().err
+
+
 def test_stdio_subprocess_roundtrip():
     msgs = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
