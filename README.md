@@ -178,6 +178,7 @@ Thanks to everyone who has contributed:
 - [@s1reyash](https://github.com/s1reyash) — `search --snippet-width`
 - [@Divyanshgupta2580](https://github.com/Divyanshgupta2580) — optional `snippet_width` on the `search_docs` tool
 - [@dipesh-singh07](https://github.com/dipesh-singh07) — `list` CLI command
+- [@mangeshraut712](https://github.com/mangeshraut712) — CommonMark-accurate fenced-code scoring, single-file `--root`, and `search --min-score`
 
 ## License
 
