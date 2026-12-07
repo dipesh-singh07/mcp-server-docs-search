@@ -168,14 +168,17 @@ class _Container:
     indent: int
     first_quote: int | None
     last_quote: int | None
+    empty: bool = False
 
 
-def _push_container(containers: list[_Container], indent: int, *, quote: bool = False) -> None:
+def _push_container(
+    containers: list[_Container], indent: int, *, quote: bool = False, empty: bool = False
+) -> None:
     first_quote = containers[-1].first_quote if containers else None
     if quote and first_quote is None:
         first_quote = len(containers)
     last_quote = len(containers) if quote else (containers[-1].last_quote if containers else None)
-    containers.append(_Container(quote, indent, first_quote, last_quote))
+    containers.append(_Container(quote, indent, first_quote, last_quote, empty))
 
 
 def _container_content(
@@ -191,9 +194,14 @@ def _container_content(
         # Blank lines may omit list indentation, but cannot omit quote markers.
         # Cache the first quote so empty lines do not repeatedly walk deep lists.
         first_quote = containers[-1].first_quote if containers else None
-        if first_quote is not None:
+        ended = first_quote is not None
+        if containers and containers[-1].empty:
+            empty_item = len(containers) - 1
+            first_quote = min(first_quote, empty_item) if ended else empty_item
+            ended = True
+        if ended:
             del containers[first_quote:]
-        return "", first_quote is not None, False
+        return "", ended, False
     content_end = len(expanded.rstrip())
     pos = 0
     ended = False
@@ -204,6 +212,9 @@ def _container_content(
                 pos = marker.end()
                 continue
         elif pos >= content_end:
+            if container.empty:
+                del containers[depth:]
+                return expanded[pos:], True, False
             # Blank quoted lines can omit list indentation. Skip a list-only
             # suffix in constant time; missing inner quotes must still end.
             last_quote = containers[-1].last_quote
@@ -212,8 +223,9 @@ def _container_content(
             continue
         elif expanded.startswith(" " * container.indent, pos):
             pos += container.indent
+            container.empty = False
             continue
-        if paragraph and not _interrupts_paragraph(expanded[pos:], not container.quote):
+        if paragraph and not _interrupts_paragraph(expanded[pos:], True):
             return expanded[pos:], False, paragraph
         del containers[depth:]
         ended = True
@@ -243,7 +255,7 @@ def _container_content(
         # Empty items and padding over four spaces use one space of list indentation.
         content_padding = padding if marker.end() < content_end and 1 <= padding <= 4 else 1
         end = marker.end() - padding + content_padding
-        _push_container(containers, end - pos)
+        _push_container(containers, end - pos, empty=marker.end() >= content_end)
         pos = end
         paragraph = False
     return expanded[pos:], ended, paragraph

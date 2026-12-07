@@ -972,3 +972,37 @@ def test_blank_quoted_lines_do_not_walk_deep_list_suffix():
         assert content == '' and not ended
     assert len(containers) == 8001
     assert containers.visited < 8000 * 4
+
+
+@pytest.mark.parametrize('marker', ['10.', '2)', '-'])
+def test_new_root_list_ends_a_lazy_blockquote_before_a_fence(tmp_path, marker):
+    indent = ' ' * (len(marker) + 1)
+    text = f'# Guide\n> Quoted paragraph\n{marker} Step\n{indent}```python\n{indent}hiddenneedle\n{indent}```\n{indent}visibleprose\n'
+    (tmp_path / 'guide.md').write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search('hiddenneedle python') == []
+    assert idx.search('visibleprose')
+    assert idx.read('guide.md') == text
+
+
+@pytest.mark.parametrize('marker', ['-', '1.'])
+def test_empty_quoted_item_ends_at_blank_so_indented_code_stays_searchable(tmp_path, marker):
+    text = f'# Guide\n> {marker}\n>\n>     ~~~\n>     literalneedle\n>     ~~~\n'
+    (tmp_path / 'guide.md').write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search('literalneedle')
+    assert idx.read('guide.md') == text
+
+
+def test_empty_root_item_ends_at_blank_before_indented_code(tmp_path):
+    text = '# Guide\n-\n\n    ~~~\n    literalneedle\n    ~~~\n'
+    (tmp_path / 'guide.md').write_text(text)
+    assert DocsIndex(tmp_path).search('literalneedle')
+
+
+def test_empty_quoted_item_that_acquires_content_survives_later_blank(tmp_path):
+    text = '# Guide\n> -\n>   paragraph\n>\n>   ~~~python\n>   hiddenneedle\n>   ~~~\n>   visibleprose\n'
+    (tmp_path / 'guide.md').write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search('hiddenneedle python') == []
+    assert idx.search('visibleprose')
