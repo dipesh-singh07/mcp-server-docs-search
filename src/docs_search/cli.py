@@ -84,10 +84,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.snippet_width <= 0:
             print("error: --snippet-width must be a positive integer", file=sys.stderr)
             return 2
-        hits = index.search(args.query, args.top_k, args.path_glob, min_score=args.min_score)
+        hits, total = index.search_with_total(args.query, args.top_k, args.path_glob, min_score=args.min_score)
         if args.format == "json":
             print(json.dumps(
-                [
+                {"total_hits": total, "hits": [
                     {
                         "path": sec.path,
                         "heading": sec.heading,
@@ -97,13 +97,14 @@ def main(argv: list[str] | None = None) -> int:
                         "snippet": snippet(sec, args.query, args.snippet_width),
                     }
                     for score, sec in hits
-                ],
+                ]},
                 indent=2,
             ))
             return 0 if hits else 1
         if not hits:
             print("No matching sections.")
             return 1
+        print(f"Showing {len(hits)} of {total} hits")
         for rank, (score, sec) in enumerate(hits, 1):
             print(f"{rank}. {sec.path}:{sec.start_line}  [{sec.heading or '(top of file)'}]  score={score:.2f}")
             print(f"   {snippet(sec, args.query, args.snippet_width)}")

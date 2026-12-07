@@ -610,6 +610,12 @@ class DocsIndex:
 
     def search(self, query: str, top_k: int = 5, path_glob: str | None = None,
                min_score: float | None = None) -> list[tuple[float, Section]]:
+        """Return the top matching sections, preserving the list-based API."""
+        return self.search_with_total(query, top_k, path_glob, min_score)[0]
+
+    def search_with_total(self, query: str, top_k: int = 5, path_glob: str | None = None,
+                          min_score: float | None = None) -> tuple[list[tuple[float, Section]], int]:
+        """Return top hits and the filtered match count before truncation."""
         if min_score is not None:
             try:
                 if isinstance(min_score, bool) or not isinstance(min_score, (int, float)):
@@ -622,7 +628,7 @@ class DocsIndex:
         self.refresh()
         terms = list(dict.fromkeys(tokenize(query)))
         if not terms or not self.sections:
-            return []
+            return [], 0
         n = len(self.sections)
         scored: list[tuple[float, Section]] = []
         for sec in self.sections:
@@ -639,7 +645,7 @@ class DocsIndex:
             if score > 0 and (min_score is None or score >= min_score):
                 scored.append((score, sec))
         scored.sort(key=lambda x: (-x[0], x[1].path, x[1].start_line))
-        return scored[: max(1, top_k)]
+        return scored[: max(1, top_k)], len(scored)
 
     def read(self, rel: str, heading: str | None = None) -> str:
         target = resolve_inside(self._base, rel)
