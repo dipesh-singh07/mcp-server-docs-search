@@ -195,3 +195,20 @@ def test_cli_search_snippet_width(tmp_path: Path, capsys):
 
     assert main(["search", "alpha", "--root", str(tmp_path), "--snippet-width", "0"]) == 2
     assert "positive integer" in capsys.readouterr().err
+
+
+def test_cli_list_and_filters(tmp_path, capsys):
+    (tmp_path / "guide.md").write_text("# Setup\nHello\n")
+    (tmp_path / "notes.md").write_text("Plain text\n")
+    args = ["list", "--root", str(tmp_path)]
+    assert main(args) == 0
+    assert capsys.readouterr().out.splitlines() == ["guide.md", "  - Setup", "notes.md"]
+    assert main(args + ["--format", "json", "--path-glob", "g*"]) == 0
+    assert json.loads(capsys.readouterr().out) == [{"path": "guide.md", "headings": ["Setup"]}]
+    assert main(args + ["--format", "json", "--exclude", "g*"]) == 0
+    assert json.loads(capsys.readouterr().out) == [{"path": "notes.md", "headings": []}]
+
+
+def test_cli_list_empty(tmp_path, capsys):
+    assert main(["list", "--root", str(tmp_path), "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
