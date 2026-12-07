@@ -752,38 +752,43 @@ def test_deep_inline_list_avoids_rescanning_and_copying_suffixes(monkeypatch):
 
     monkeypatch.setattr(index, "_THEMATIC_BREAK", ThematicProbe())
     monkeypatch.setattr(index, "_LIST_ITEM", MarkerProbe())
-    content, base, _ = index._list_content(source, [], False)
+    containers = []
+    content, ended, _ = index._container_content(source, containers, False)
     assert content == "payload ---"
-    assert base == 16000
+    assert not ended and len(containers) == 8000
     assert sum(scanned) <= len(source) * 2
     assert all(text is inputs[0] for text in inputs)
 
 
-def test_lazy_continuations_do_not_walk_or_copy_the_whole_list_stack():
+@pytest.mark.parametrize("marker", ["- ", "> "])
+@pytest.mark.parametrize("continuation", ["x", ""])
+def test_lazy_continuations_do_not_walk_or_copy_the_whole_list_stack(marker, continuation):
     import docs_search.index as index
 
     class CountingStack(list):
         visited = 0
 
         def __iter__(self):
-            self.visited += len(self)
-            return super().__iter__()
+            for value in super().__iter__():
+                self.visited += 1
+                yield value
 
         def __reversed__(self):
-            self.visited += len(self)
-            return super().__reversed__()
+            for value in super().__reversed__():
+                self.visited += 1
+                yield value
 
         def __getitem__(self, key):
             self.visited += 1
             return super().__getitem__(key)
 
     containers = CountingStack()
-    index._list_content("- " * 8000 + "item", containers, False)
+    index._container_content(marker * 8000 + "item", containers, False)
     containers.visited = 0
     for _ in range(8000):
-        content, base, _ = index._list_content("x", containers, True)
-        assert content == "x" and base == 16000
-    assert len(containers) == 8000
+        content, _, _ = index._container_content(continuation, containers, True)
+        assert content == continuation
+    assert len(containers) == (0 if marker == "> " and not continuation else 8000)
     assert containers.visited < 8000 * 40
 
 
@@ -854,3 +859,76 @@ def test_new_list_item_html_does_not_inherit_previous_paragraph_state(tmp_path):
     idx = DocsIndex(tmp_path)
     assert idx.search("rawneedle")
     assert idx.search("proseword")[0][1].heading == "Later"
+
+
+@pytest.mark.parametrize("prefix", ["> ", ">> ", "> > ", "   > ", "   >   > "])
+@pytest.mark.parametrize("fence", ["```python", "~~~python"])
+def test_blockquoted_fences_exclude_code_and_keep_read_output(tmp_path, prefix, fence):
+    closing = fence[:3]
+    text = f"# Guide\nContext word.\n{prefix}{fence}\n{prefix}hiddenneedle\n{prefix}{closing}\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle python") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert f"{prefix}hiddenneedle" in idx.search("context")[0][1].text
+    assert idx.read("guide.md") == text
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize(("opener", "body", "closer"), [
+    ("> - ```python", ">   hiddenneedle", ">     ```"),
+    ("- > ```python", "  > hiddenneedle", "  > ```"),
+    ("- > - > ```python", "  >   > hiddenneedle", "  >   > ```"),
+    ("> 1. > ```python", ">    > hiddenneedle", ">    > ```"),
+    ("  > ```python", "> hiddenneedle", "   > ```"),
+])
+def test_mixed_list_and_quote_containers_keep_fences(tmp_path, opener, body, closer):
+    text = f"# Guide\n{opener}\n{body}\n{closer}\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle python") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.read("guide.md") == text
+
+
+def test_unclosed_quote_fence_ends_when_quote_container_ends(tmp_path):
+    text = "# Guide\n> ```python\n> hiddenneedle\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_leaving_inner_quote_does_not_hide_outer_quote_prose(tmp_path):
+    text = "# Guide\n> > ```python\n> > hiddenneedle\n> outerword\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("outerword")
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_quote_indented_code_is_not_a_fenced_block(tmp_path):
+    text = "# Guide\n>     ```\n>     literalneedle\n>     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("literalneedle")
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_quoted_raw_html_keeps_literal_delimiters_and_following_prose(tmp_path):
+    text = "# Guide\n> <pre>\n> ```\n> rawneedle\n> </pre>\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("rawneedle")
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_quoted_example_does_not_outrank_a_prose_match(tmp_path):
+    (tmp_path / "quoted.md").write_text("# Example\nContext.\n> ```python\n> " + "needle " * 100 + "\n> ```\n")
+    (tmp_path / "prose.md").write_text("# Explanation\nThe needle is documented here.\n")
+    idx = DocsIndex(tmp_path)
+    hits = idx.search("needle")
+    assert [section.path for _, section in hits] == ["prose.md"]
+    assert idx.search("python") == []

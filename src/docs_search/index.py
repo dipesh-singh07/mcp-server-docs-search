@@ -10,7 +10,6 @@ import fnmatch
 import math
 import os
 import re
-from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -27,6 +26,7 @@ _TOKEN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ITEM = re.compile(r"( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
+_BLOCK_QUOTE = re.compile(r" {0,3}> ?")
 _THEMATIC_BREAK = re.compile(r" {0,3}(?P<marker>[-*_])(?: *(?P=marker)){2,} *$")
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _RST_ADORNMENT = re.compile(rf"([{re.escape(punctuation)}])\1*")
@@ -162,41 +162,82 @@ def _interrupts_paragraph(text: str, following_list: bool) -> bool:
     return marker is not None and _can_start_list(marker, len(text.rstrip()), True, following_list)
 
 
-def _list_content(line: str, containers: list[int], paragraph: bool) -> tuple[str, int, bool]:
-    """Strip active list containers, retaining indented-code padding."""
+@dataclass
+class _Container:
+    quote: bool
+    indent: int
+    first_quote: int | None
+
+
+def _push_container(containers: list[_Container], indent: int, *, quote: bool = False) -> None:
+    first_quote = containers[-1].first_quote if containers else None
+    if quote and first_quote is None:
+        first_quote = len(containers)
+    containers.append(_Container(quote, indent, first_quote))
+
+
+def _container_content(
+    line: str, containers: list[_Container], paragraph: bool, *, literal: bool = False
+) -> tuple[str, bool, bool]:
+    """Strip list/quote prefixes; report an ended container and paragraph context.
+
+    Literal blocks continue existing containers but never open new ones. Lazy
+    paragraph lines retain the stack without walking its unconsumed suffix.
+    """
     expanded = line.expandtabs(4)
-    indent = len(expanded) - len(expanded.lstrip(" "))
-    following_list = False
-    if expanded.strip():
-        retained = bisect_right(containers, indent)
-        following_list = retained < len(containers)
-        if paragraph and following_list:
-            base = containers[retained - 1] if retained else 0
-            if not _interrupts_paragraph(expanded[base:], following_list):
-                return expanded, containers[-1], paragraph
-        del containers[retained:]
-    base = containers[-1] if containers else 0
+    if not expanded.strip():
+        # Blank lines may omit list indentation, but cannot omit quote markers.
+        # Cache the first quote so empty lines do not repeatedly walk deep lists.
+        first_quote = containers[-1].first_quote if containers else None
+        if first_quote is not None:
+            del containers[first_quote:]
+        return "", first_quote is not None, False
+    pos = 0
+    ended = False
+    for depth, container in enumerate(containers):
+        if container.quote:
+            marker = _BLOCK_QUOTE.match(expanded, pos)
+            if marker is not None:
+                pos = marker.end()
+                continue
+        elif expanded.startswith(" " * container.indent, pos):
+            pos += container.indent
+            continue
+        if paragraph and not _interrupts_paragraph(expanded[pos:], not container.quote):
+            return expanded[pos:], False, paragraph
+        del containers[depth:]
+        ended = True
+        paragraph = False
+        break
+    if literal and not ended:
+        return expanded[pos:], False, False
+
     content_end = len(expanded.rstrip())
-    # Only the final run of one marker and spaces can be a thematic break.
-    # Find it once rather than scanning every remaining nested-list suffix.
     thematic_start = len(expanded)
     tail_marker = expanded.rstrip(" ")[-1:]
     if tail_marker in ("-", "*", "_"):
         while thematic_start and expanded[thematic_start - 1] in (" ", tail_marker):
             thematic_start -= 1
     while True:
-        if base >= thematic_start and _THEMATIC_BREAK.fullmatch(expanded, base):
+        quote = _BLOCK_QUOTE.match(expanded, pos)
+        if quote is not None:
+            _push_container(containers, 0, quote=True)
+            pos = quote.end()
+            paragraph = False
+            continue
+        if pos >= thematic_start and _THEMATIC_BREAK.fullmatch(expanded, pos):
             break
-        marker = _LIST_ITEM.match(expanded, base)
-        if marker is None or not _can_start_list(marker, content_end, paragraph, following_list):
+        marker = _LIST_ITEM.match(expanded, pos)
+        if marker is None or not _can_start_list(marker, content_end, paragraph, False):
             break
         padding = len(marker.group(4) or "")
         # Empty items and padding over four spaces use one space of list indentation.
         content_padding = padding if marker.end() < content_end and 1 <= padding <= 4 else 1
-        base = marker.end() - padding + content_padding
-        containers.append(base)
-        paragraph = False  # The new item's first block is not a paragraph continuation.
-    return expanded[base:], base, paragraph
+        end = marker.end() - padding + content_padding
+        _push_container(containers, end - pos)
+        pos = end
+        paragraph = False
+    return expanded[pos:], ended, paragraph
 
 
 def tokenize(text: str) -> list[str]:
@@ -276,10 +317,8 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
     visible: list[str] = []
     fences: list[bool] = []
     fence = None
-    fence_base = 0
     html_end = None
-    html_base = 0
-    list_containers: list[int] = []
+    containers: list[_Container] = []
     paragraph = False
     in_comment = False
 
@@ -288,36 +327,28 @@ def _visible_source(lines: list[str], *, markdown_fences: bool) -> tuple[list[st
         following = fence
         content = line
         html_line = False
-        if markdown_fences:
-            expanded = line.expandtabs(4)
-            indent = len(expanded) - len(expanded.lstrip(" "))
+        if markdown_fences and (not in_comment or html_end is not None):
+            content, ended, paragraph = _container_content(
+                line, containers, paragraph, literal=fence is not None or html_end is not None
+            )
+            if ended:
+                fence = None
+                html_end = None
             if html_end is not None:
-                if html_base and expanded.strip() and indent < html_base:
-                    html_end = None  # The containing list item ended.
-                else:
-                    content = expanded[html_base:]
-                    html_line = True
-                    if _html_block_ended(content, html_end):
-                        html_end = None
-            if not html_line and not in_comment:
-                # A list-contained block cannot continue after leaving its list item.
-                if fence is not None and fence_base and expanded.strip() and indent < fence_base:
-                    fence = None
+                html_line = True
+                if _html_block_ended(content, html_end):
+                    html_end = None
+                following = None
+            else:
                 if fence is None:
-                    content, base, paragraph = _list_content(line, list_containers, paragraph)
                     html_end = _html_block_start(content, paragraph)
-                else:
-                    content, base = expanded[fence_base:], fence_base
                 if html_end is not None:
                     html_line = True
-                    html_base = base
                     if _html_block_ended(content, html_end):
                         html_end = None
                     following = None
                 else:
                     following = _next_fence(content, fence)
-                    if following is not None:
-                        fence_base = base
         fenced = fence is not None or following is not None
         fence = following
         fences.append(fenced)
