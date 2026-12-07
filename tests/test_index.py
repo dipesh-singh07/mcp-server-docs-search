@@ -932,3 +932,43 @@ def test_quoted_example_does_not_outrank_a_prose_match(tmp_path):
     hits = idx.search("needle")
     assert [section.path for _, section in hits] == ["prose.md"]
     assert idx.search("python") == []
+
+
+@pytest.mark.parametrize('blank', ['>', '> ', '>  ', '>\t'])
+@pytest.mark.parametrize('fence', ['~~~', '```'])
+def test_blank_quoted_list_lines_preserve_fences(tmp_path, blank, fence):
+    text = f'# Guide\n> - {fence}python\n>   hiddenbefore\n{blank}\n>   hiddenafter\n>   {fence}\n>   visibleprose\n'
+    (tmp_path / 'guide.md').write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search('hiddenbefore hiddenafter python') == []
+    assert idx.search('visibleprose')
+    assert idx.read('guide.md') == text
+
+
+def test_blank_quoted_list_line_still_ends_missing_inner_quote(tmp_path):
+    text = '# Guide\n> - > ~~~python\n>   > hiddenneedle\n>\n>   visibleprose\n'
+    (tmp_path / 'guide.md').write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search('hiddenneedle') == []
+    assert idx.search('visibleprose')
+
+
+def test_blank_quoted_lines_do_not_walk_deep_list_suffix():
+    import docs_search.index as index
+
+    class CountingStack(list):
+        visited = 0
+
+        def __iter__(self):
+            for value in super().__iter__():
+                self.visited += 1
+                yield value
+
+    containers = CountingStack()
+    index._container_content('> ' + '- ' * 8000 + '~~~', containers, False)
+    containers.visited = 0
+    for _ in range(8000):
+        content, ended, _ = index._container_content('>', containers, False, literal=True)
+        assert content == '' and not ended
+    assert len(containers) == 8001
+    assert containers.visited < 8000 * 4

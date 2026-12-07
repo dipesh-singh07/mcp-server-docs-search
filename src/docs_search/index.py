@@ -167,13 +167,15 @@ class _Container:
     quote: bool
     indent: int
     first_quote: int | None
+    last_quote: int | None
 
 
 def _push_container(containers: list[_Container], indent: int, *, quote: bool = False) -> None:
     first_quote = containers[-1].first_quote if containers else None
     if quote and first_quote is None:
         first_quote = len(containers)
-    containers.append(_Container(quote, indent, first_quote))
+    last_quote = len(containers) if quote else (containers[-1].last_quote if containers else None)
+    containers.append(_Container(quote, indent, first_quote, last_quote))
 
 
 def _container_content(
@@ -192,6 +194,7 @@ def _container_content(
         if first_quote is not None:
             del containers[first_quote:]
         return "", first_quote is not None, False
+    content_end = len(expanded.rstrip())
     pos = 0
     ended = False
     for depth, container in enumerate(containers):
@@ -200,6 +203,13 @@ def _container_content(
             if marker is not None:
                 pos = marker.end()
                 continue
+        elif pos >= content_end:
+            # Blank quoted lines can omit list indentation. Skip a list-only
+            # suffix in constant time; missing inner quotes must still end.
+            last_quote = containers[-1].last_quote
+            if last_quote is None or last_quote < depth:
+                return expanded[pos:], False, False
+            continue
         elif expanded.startswith(" " * container.indent, pos):
             pos += container.indent
             continue
@@ -212,7 +222,6 @@ def _container_content(
     if literal and not ended:
         return expanded[pos:], False, False
 
-    content_end = len(expanded.rstrip())
     thematic_start = len(expanded)
     tail_marker = expanded.rstrip(" ")[-1:]
     if tail_marker in ("-", "*", "_"):
