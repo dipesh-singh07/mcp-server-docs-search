@@ -544,6 +544,15 @@ class DocsIndex:
     def doc_paths(self) -> list[str]:
         return [rel for rel, _, _ in self._signature]
 
+    def stats(self) -> dict[str, int]:
+        """Summarize the current index; characters count stored section text."""
+        self.refresh()
+        return {
+            "documents": len(self.doc_paths),
+            "sections": len(self.sections),
+            "characters": sum(len(section.text) for section in self.sections),
+        }
+
     def list_docs(self, path_glob: str | None = None) -> dict[str, list[str]]:
         """Return matching document paths and their headings in index order."""
         self.refresh()

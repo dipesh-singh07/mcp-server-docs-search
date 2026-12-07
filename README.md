@@ -63,6 +63,23 @@ each document path and its headings. Use `--path-glob 'guides/*'` to select path
 repeat `--exclude` to skip files, or add `--format json` for an array of
 `{path, headings}` objects (an empty index returns `[]`).
 
+Use `mcp-server-docs-search stats --root ./docs` for a summary without listing paths:
+
+```text
+Documents: 4
+Sections: 14
+Characters: 927
+```
+
+Add `--format json` for `{"documents": 4, "sections": 14, "characters": 927}`.
+`--root` accepts a directory or one supported file; repeat `--exclude` as with
+search. Empty or fully excluded indexes succeed with zero counts. Each call
+refreshes the index before counting. `characters` counts Unicode characters in
+stored section text after section splitting and text cleanup; it excludes
+heading delimiter lines and trimmed whitespace, includes retained code, and is
+neither a raw file byte count nor a model token estimate. The counts above are
+for `examples/docs`.
+
 For scripts and editor integrations, `--format json` returns the same results as a JSON array of objects with `path`, `heading`, `start_line`, `end_line`, `score`, and `snippet` (prints `[]` when nothing matches):
 
 ```bash
@@ -127,6 +144,7 @@ mcp-server-docs-search serve --root ./docs/guide.md
 | `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240), `min_score` (optional positive score) | Ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
 | `read_doc` | `path`, optional `heading` | The whole doc, or one section by heading or `Parent > Child` breadcrumb |
 | `list_docs` | optional `path_glob` | Every indexed doc and its section headings |
+| `index_stats` | None | JSON document, section and stored-section character counts for the current root/exclusions |
 
 ## How it works
 

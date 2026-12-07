@@ -49,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
     listing.add_argument("--exclude", action="append", default=None)
     listing.add_argument("--path-glob", help="Only list documents matching this glob")
     listing.add_argument("--format", choices=["text", "json"], default="text")
+    stats = sub.add_parser("stats", help="Summarize indexed documents, sections and characters")
+    stats.add_argument("--root", default=".")
+    stats.add_argument("--exclude", action="append", default=None)
+    stats.add_argument("--format", choices=["text", "json"], default="text")
     return p
 
 
@@ -59,6 +63,14 @@ def main(argv: list[str] | None = None) -> int:
     except DocsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.command == "stats":
+        stats = index.stats()
+        if args.format == "json":
+            print(json.dumps(stats, indent=2))
+        else:
+            for name, count in stats.items():
+                print(f"{name.capitalize()}: {count}")
+        return 0
     if args.command == "list":
         docs = index.list_docs(args.path_glob)
         if args.format == "json":

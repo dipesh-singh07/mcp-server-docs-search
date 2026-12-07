@@ -44,6 +44,11 @@ TOOLS: list[dict[str, Any]] = [
         "description": "List every indexed doc with its section headings, to see what documentation exists.",
         "inputSchema": {"type": "object", "properties": {"path_glob": {"type": "string", "description": "Only list docs matching this glob, e.g. 'guides/*'"}}},
     },
+    {
+        "name": "index_stats",
+        "description": "Summarize the current index: document count, section count and Unicode characters in stored section text (not model tokens or raw file bytes). Uses the server's docs root and exclusions.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
 ]
 
 
@@ -53,6 +58,8 @@ def _text(value: str, is_error: bool = False) -> dict[str, Any]:
 
 def call_tool(index: DocsIndex, name: str, args: dict[str, Any]) -> dict[str, Any]:
     try:
+        if name == "index_stats":
+            return _text(json.dumps(index.stats(), indent=2))
         if name == "search_docs":
             query = str(args["query"])
             raw_width = args.get("snippet_width", 240)

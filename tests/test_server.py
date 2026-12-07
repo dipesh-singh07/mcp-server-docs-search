@@ -63,7 +63,7 @@ def test_initialize_and_tools_list(index):
     r = handle(index, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})
     assert r["result"]["protocolVersion"] == "2025-03-26"
     names = {t["name"] for t in handle(index, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]}
-    assert names == {"search_docs", "read_doc", "list_docs"}
+    assert names == {"search_docs", "read_doc", "list_docs", "index_stats"}
     assert all(t["description"] and t["inputSchema"]["type"] == "object" for t in TOOLS)
 
 
