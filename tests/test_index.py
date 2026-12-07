@@ -305,7 +305,7 @@ def test_search_strips_multiline_html_comment_keeps_line_numbers(tmp_path):
     assert "multi-line-secret" not in sec.text
 
 
-def test_search_keeps_html_comment_inside_code_fence(tmp_path):
+def test_search_omits_fenced_comment_but_preserves_section_and_read(tmp_path):
     text = (
         "# Guide\n"
         "```\n"
@@ -316,8 +316,230 @@ def test_search_keeps_html_comment_inside_code_fence(tmp_path):
     (tmp_path / "guide.md").write_text(text)
     idx = DocsIndex(tmp_path)
 
-    sec = idx.search("fence-secret")[0][1]
+    assert idx.search("fence-secret") == []
+    sec = idx.search("visible")[0][1]
     assert "fence-secret" in sec.text
+    assert idx.read("guide.md") == text
+
+
+@pytest.mark.parametrize("fence", ["```python", "~~~python", "````python", "~~~~python"])
+def test_code_only_terms_do_not_outrank_prose_and_read_is_unchanged(tmp_path, fence):
+    closing = fence.removesuffix("python")
+    text = f"# Example\nVisible context.\n{fence}\n" + "needle " * 100 + f"\n{closing}\n"
+    (tmp_path / "example.md").write_text(text)
+    (tmp_path / "answer.md").write_text("# Answer\nThe needle setting controls retries.\n")
+    idx = DocsIndex(tmp_path)
+
+    assert [sec.path for _, sec in idx.search("needle")] == ["answer.md"]
+    section = next(sec for sec in idx.sections if sec.path == "example.md")
+    assert "needle " * 100 in section.text
+    assert section.tf["needle"] == 0
+    assert section.tf["python"] == 0
+    assert idx.read("example.md") == text
+    assert idx.read("example.md", "Example") == text.rstrip("\n")
+    assert (section.start_line, section.end_line) == (1, 5)
+
+
+@pytest.mark.parametrize("opening,inner", [("````", "```"), ("```", "~~~"), ("~~~", "```")])
+def test_shorter_or_other_fences_do_not_end_a_code_block(tmp_path, opening, inner):
+    text = f"# Guide\n{opening}\n{inner}\n# bogusneedle\ncodeword\n{opening}\nProseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("bogusneedle") == []
+    assert idx.search("codeword") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.read("guide.md", "Guide") == text.rstrip("\n")
+
+
+def test_unclosed_fence_hides_remaining_tokens_but_not_read_content(tmp_path):
+    text = "# Guide\nProseword\n```text\nhiddenword\n# Not a heading\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenword") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.read("guide.md") == text
+
+
+def test_longer_closer_ends_the_fence_but_trailing_text_does_not(tmp_path):
+    text = "# Guide\n```python\n``` not a closer\nhiddenword\n````  \nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenword") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+
+
+def test_unfenced_indented_code_is_still_searchable(tmp_path):
+    (tmp_path / "guide.md").write_text("# Guide\n\n    indentedword\n")
+    assert DocsIndex(tmp_path).search("indentedword")[0][1].heading == "Guide"
+
+
+def test_section_trimming_does_not_turn_indented_backticks_into_a_fence(tmp_path):
+    text = "# Guide\n\n    ```\n    indentedneedle\n    ```\n\nVisible proseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("indentedneedle")[0][1].heading == "Guide"
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.read("guide.md") == text
+
+
+def test_image_alt_expansion_does_not_create_a_scoring_fence(tmp_path):
+    (tmp_path / "guide.md").write_text("# Guide\n![~~~ diagramword](diagram.png)\nVisible proseword\n")
+    idx = DocsIndex(tmp_path)
+    assert idx.search("diagramword")[0][1].heading == "Guide"
+    assert idx.search("proseword")[0][1].heading == "Guide"
+
+
+@pytest.mark.parametrize("marker", ["~", "`"])
+def test_rst_adornments_do_not_mask_section_prose(tmp_path, marker):
+    text = f"Guide\n{marker * 5}\nFirstneedle text.\n\nSecond\n{marker * 6}\nSecondneedle text.\n"
+    (tmp_path / "guide.rst").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("firstneedle")[0][1].heading == "Guide"
+    assert idx.search("secondneedle")[0][1].heading == "Second"
+    assert idx.read("guide.rst") == text
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_front_matter_fences_cannot_hide_document_body(tmp_path, fence):
+    text = f"---\nexample: |\n  {fence}\n---\n# Guide\nVisible needle\n<!-- hiddenword -->\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("needle")[0][1].heading == "Guide"
+    assert idx.search("hiddenword") == []
+    assert idx.search("example") == []
+    assert idx.read("guide.md") == text
+
+
+@pytest.mark.parametrize("fence", ["~~~", "```"])
+def test_comment_removal_cannot_manufacture_a_source_fence(tmp_path, fence):
+    text = f"# Guide\n<!-- note -->{fence}\n\nVisible needle\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("needle")[0][1].heading == "Guide"
+    assert idx.read("guide.md") == text
+
+
+def test_rst_different_adornment_lengths_do_not_expose_comments(tmp_path):
+    text = "Overview\n~~~~~~~~\nVisible firstword\n\nShort\n~~~~~\n<!-- hiddenneedle -->\nVisible secondword\n"
+    (tmp_path / "guide.rst").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("firstword")[0][1].heading == "Overview"
+    assert idx.search("secondword")[0][1].heading == "Short"
+    assert idx.read("guide.rst") == text
+
+
+@pytest.mark.parametrize("marker", ["-", "+", "*", "1.", "12)"])
+@pytest.mark.parametrize("extra_indent", [0, 1, 2, 3])
+def test_list_fence_indentation_is_relative_to_item(tmp_path, marker, extra_indent):
+    indent = " " * (len(marker) + 1)
+    text = (f"# Guide\n{marker} Example:\n{indent}```python\n{indent}hiddenneedle\n"
+            f"{indent}{' ' * extra_indent}```\nOutside proseword\n\n# Later\nlaterword\n")
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Guide"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nlaterword"
+
+
+def test_nested_list_inline_fence_uses_the_nested_content_indent(tmp_path):
+    text = "# Guide\n- Outer:\n\n  10. ~~~\n      hiddenneedle\n         ~~~\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_unclosed_list_fence_ends_when_its_container_ends(tmp_path):
+    text = "# Guide\n- Example:\n  ```\n  hiddenneedle\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_thematic_break_is_not_a_list_container_for_indented_literals(tmp_path):
+    text = "# Guide\n- - -\n\n    ```\n    indentedneedle\n    ```\n\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("indentedneedle")
+    assert idx.search("proseword")
+
+
+def test_empty_list_marker_and_tab_indentation_keep_later_prose(tmp_path):
+    text = "# Guide\n-\n\t```\n\thiddenneedle\n\t```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_extra_list_marker_padding_remains_indented_code(tmp_path):
+    text = "# Guide\n-     ```\n      indentedneedle\n      ```\n\nOutside proseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("indentedneedle")
+    assert idx.search("proseword")
+
+
+@pytest.mark.parametrize("marker", ["-", "1.", "12)"])
+def test_lazy_list_paragraph_retains_fence_container(tmp_path, marker):
+    indent = " " * (len(marker) + 1)
+    text = (f"# Guide\n{marker} Example\ncontinued text\n{indent}```\n"
+            f"{indent}hiddenneedle\n{indent}  ```\n# Later\nproseword\n")
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("marker", ["2.", "0)", "003."])
+def test_non_one_ordered_marker_does_not_interrupt_root_paragraph(tmp_path, marker):
+    text = f"# Guide\nIntro paragraph\n{marker} Not a list\n   ```\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("prefix", ["Intro\n1. Example", "Intro\n\n2. Example", "1. First\n2. Example"])
+def test_valid_ordered_list_starts_and_siblings_still_open_containers(tmp_path, prefix):
+    text = f"# Guide\n{prefix}\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+@pytest.mark.parametrize("prefix", ["- Outer\n  - Inner\ncontinued text"])
+def test_lazy_continuations_keep_the_existing_list_kind_and_depth(tmp_path, prefix):
+    width = 4 if "Inner" in prefix else 2
+    indent = " " * width
+    text = f"# Guide\n{prefix}\n{indent}```\n{indent}hiddenneedle\n{indent}  ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_blank_line_ends_lazy_paragraph_continuation(tmp_path):
+    text = "# Guide\n- Example\n\ncontinued text\n  ```\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_fenced_image_markup_is_preserved_without_contributing_tokens(tmp_path):
+    text = "# Guide\nVisible context.\n```markdown\n![hiddenalt](hiddenpath.png)\n```\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenalt hiddenpath") == []
+    assert "![hiddenalt](hiddenpath.png)" in idx.search("visible")[0][1].text
 
 
 def test_split_sections_strips_inline_html_comment():
@@ -391,3 +613,159 @@ def test_split_sections_expands_image_alt_text():
     assert "![" not in sec.text
     assert sec.start_line == 1 and sec.end_line == 4
 
+
+
+def test_indented_code_does_not_prevent_following_ordered_list(tmp_path):
+    text = "# Guide\n\n    literal text\n2. Example\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("padding", [1, 2, 3, 4, 5])
+def test_empty_list_trailing_spaces_do_not_change_content_indent(tmp_path, padding):
+    text = "# Guide\n-" + " " * padding + "\n  ```\n  hiddenneedle\n    ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+@pytest.mark.parametrize("prefix", ["  - First", "- First", "1) First", "  1. First"])
+def test_non_one_ordered_list_can_follow_another_list_kind(tmp_path, prefix):
+    text = f"# Guide\n{prefix}\n2. Example\n   ```\n   hiddenneedle\n     ```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+def test_deep_inline_list_avoids_rescanning_and_copying_suffixes(monkeypatch):
+    import docs_search.index as index
+    source = "- " * 8000 + "payload ---"
+    thematic = index._THEMATIC_BREAK
+    markers = index._LIST_ITEM
+    scanned = []
+    inputs = []
+
+    class ThematicProbe:
+        def fullmatch(self, text, pos=0):
+            scanned.append(len(text) - pos)
+            return thematic.fullmatch(text, pos)
+
+    class MarkerProbe:
+        def match(self, text, pos=0):
+            inputs.append(text)
+            return markers.match(text, pos)
+
+    monkeypatch.setattr(index, "_THEMATIC_BREAK", ThematicProbe())
+    monkeypatch.setattr(index, "_LIST_ITEM", MarkerProbe())
+    content, base, _ = index._list_content(source, [], False)
+    assert content == "payload ---"
+    assert base == 16000
+    assert sum(scanned) <= len(source) * 2
+    assert all(text is inputs[0] for text in inputs)
+
+
+def test_lazy_continuations_do_not_walk_or_copy_the_whole_list_stack():
+    import docs_search.index as index
+
+    class CountingStack(list):
+        visited = 0
+
+        def __iter__(self):
+            self.visited += len(self)
+            return super().__iter__()
+
+        def __reversed__(self):
+            self.visited += len(self)
+            return super().__reversed__()
+
+        def __getitem__(self, key):
+            self.visited += 1
+            return super().__getitem__(key)
+
+    containers = CountingStack()
+    index._list_content("- " * 8000 + "item", containers, False)
+    containers.visited = 0
+    for _ in range(8000):
+        content, base, _ = index._list_content("x", containers, True)
+        assert content == "x" and base == 16000
+    assert len(containers) == 8000
+    assert containers.visited < 8000 * 40
+
+
+@pytest.mark.parametrize(("opening", "closing"), [
+    ("<pre/>", "\n"), ("<script/>", "\n"),
+    ("<style/>", "\n"), ("<textarea/>", "\n"),
+    ("<pre>", "</pre>"), ("<script>", "</script>"),
+    ("<style>", "</style>"), ("<textarea>", "</textarea>"),
+    ('<PRE class="sample">', "</STYLE>"),
+    ("<?example", "?>"), ("<!DOCTYPE", ">"), ("<![CDATA[", "]]>"),
+    ("<div>", "</div>\n"), ("</table>", "\n"),
+    ('<widget data-note="a > b" disabled>', "</widget>\n"),
+    ("<widget a=example b='value' />", "\n"), ("</widget>", "\n"),
+])
+def test_raw_html_delimiters_do_not_hide_following_prose(tmp_path, opening, closing):
+    text = f"# Guide\n{opening}\n```python\nrawneedle\n{closing}\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("proseword")[0][1].heading == "Later"
+    assert idx.search("rawneedle")  # Raw HTML remains searchable; it is not a Markdown fence.
+    assert idx.list_docs() == {"guide.md": ["Guide", "Later"]}
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+    assert idx.read("guide.md") == text
+
+
+@pytest.mark.parametrize("prefix", [
+    "Intro paragraph\n<widget>", "Intro paragraph\n<pre/>",
+    "Intro paragraph\n<script/>", "Intro paragraph\n<style/>",
+    "Intro paragraph\n<textarea/>",
+    '<widget broken="unterminated>',
+    "<prelude> inline text", "    <pre>",
+])
+def test_inline_or_invalid_html_does_not_suppress_real_fences(tmp_path, prefix):
+    text = f"# Guide\n{prefix}\n```python\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_html_tags_inside_markdown_fences_do_not_leak_html_state(tmp_path):
+    text = "# Guide\n```html\n<pre>\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.read("guide.md", "Later") == "# Later\nproseword"
+
+
+def test_list_contained_raw_html_ends_with_its_list_item(tmp_path):
+    text = "# Guide\n- <pre>\n  ```\n  rawneedle\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("rawneedle")
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_real_fence_after_one_line_raw_html_is_still_excluded(tmp_path):
+    text = "# Guide\n<pre></textarea>\n```python\nhiddenneedle\n```\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("hiddenneedle") == []
+    assert idx.search("proseword")[0][1].heading == "Later"
+
+
+def test_new_list_item_html_does_not_inherit_previous_paragraph_state(tmp_path):
+    text = "# Guide\n- First\n- <widget>\n  ```\n  rawneedle\n\n# Later\nproseword\n"
+    (tmp_path / "guide.md").write_text(text)
+    idx = DocsIndex(tmp_path)
+    assert idx.search("rawneedle")
+    assert idx.search("proseword")[0][1].heading == "Later"
