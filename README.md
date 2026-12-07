@@ -50,11 +50,12 @@ Against the sample docs in [`examples/docs`](examples/docs):
 
 ```text
 $ mcp-server-docs-search search "how do I rotate api keys" --root examples/docs -k 3
-1. guides/authentication.md:7  [Authentication > Rotating keys]  score=5.68
+Showing 3 of 4 hits
+1. guides/authentication.md:7  [Authentication > Rotating keys]  score=6.37
    Rotate keys every 90 days. Old keys keep working for 24 hours after rotation so deploys do not break.
-2. guides/authentication.md:3  [Authentication > API keys]  score=4.05
+2. guides/authentication.md:3  [Authentication > API keys]  score=5.05
    Create an API key in the dashboard under Settings > Keys. Send it in the `Authorization: Bearer <key>` header.
-3. guides/rate-limits.md:1  [Rate limits]  score=1.36
+3. guides/rate-limits.md:1  [Rate limits]  score=1.70
    Every API key gets 600 requests per minute. When you go over, the API returns HTTP 429 with a `Retry-After` header.
 ```
 
@@ -63,7 +64,11 @@ each document path and its headings. Use `--path-glob 'guides/*'` to select path
 repeat `--exclude` to skip files, or add `--format json` for an array of
 `{path, headings}` objects (an empty index returns `[]`).
 
-For scripts and editor integrations, `--format json` returns the same results as a JSON array of objects with `path`, `heading`, `start_line`, `end_line`, `score`, and `snippet` (prints `[]` when nothing matches):
+Search text and `search_docs` report `Showing N of M hits` before the ranked results. The total counts matching sections after `path_glob` and `min_score` filtering, before the `top_k` limit; ranking and hit records are unchanged. MCP also exposes the count as `structuredContent.total_hits` (including zero when no sections match).
+
+For scripts and editor integrations, `search --format json` returns an object with `total_hits` and `hits`. Each hit keeps `path`, `heading`, `start_line`, `end_line`, `score`, and `snippet`. No matches returns `{"total_hits": 0, "hits": []}` and exits with status 1.
+
+**JSON migration:** search previously returned a bare array. Read the `hits` property instead (for example, change `jq '.[].path'` to `jq '.hits[].path'`). The `list --format json` array format is unchanged.
 
 ```bash
 mcp-server-docs-search search "how do I rotate api keys" --root ./docs --format json
@@ -75,7 +80,7 @@ To limit results to part of the tree, `--path-glob` passes a glob (matched again
 mcp-server-docs-search search "api keys" --root ./docs --path-glob "guides/*"
 ```
 
-It works with both `--format text` and `--format json`. A glob that matches nothing prints `No matching sections.` (or `[]` with `--format json`) and exits with status 1.
+It works with both `--format text` and `--format json`. A glob that matches nothing prints `No matching sections.` (or `{"total_hits": 0, "hits": []}` with `--format json`) and exits with status 1.
 
 Use `--snippet-width` (default `160`) to control the maximum snippet length in both `--format text` and `--format json`.
 
@@ -83,7 +88,7 @@ To drop weak hits, set a positive finite BM25 cutoff with `--min-score` (or
 `min_score` on `search_docs`). Scores equal to the threshold are kept; leaving
 it unset preserves the current results. Filtering uses the full score before
 display rounding. If every hit is filtered out, CLI search uses its normal
-no-match response (exit 1, or `[]` with `--format json`); MCP returns
+no-match response (exit 1, or `{"total_hits": 0, "hits": []}` with `--format json`); MCP returns
 `No matching sections.` without an error.
 
 ```bash
@@ -124,7 +129,7 @@ mcp-server-docs-search serve --root ./docs/guide.md
 
 | Tool | Arguments | What it returns |
 | --- | --- | --- |
-| `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240), `min_score` (optional positive score) | Ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
+| `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240), `min_score` (optional positive score) | Total hit count and ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
 | `read_doc` | `path`, optional `heading` | The whole doc, or one section by heading or `Parent > Child` breadcrumb |
 | `list_docs` | optional `path_glob` | Every indexed doc and its section headings |
 

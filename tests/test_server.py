@@ -19,7 +19,7 @@ def test_single_file_root_cli_search_list_and_read(tmp_path, capsys):
     selected.write_text(text)
     (tmp_path / "sibling.md").write_text("# Sibling\nOtherneedle\n")
     assert main(["search", "selectedneedle", "--root", str(selected), "--format", "json"]) == 0
-    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)] == ["guide.md"]
+    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)["hits"]] == ["guide.md"]
     assert main(["list", "--root", str(selected), "--format", "json"]) == 0
     assert json.loads(capsys.readouterr().out) == [{"path": "guide.md", "headings": ["Guide"]}]
     assert main(["read", "guide.md", "--root", str(selected), "--heading", "Guide"]) == 0
@@ -69,16 +69,16 @@ def test_initialize_and_tools_list(index):
 
 def test_search_docs_result_format(index):
     text = call(index, "search_docs", {"query": "rotate keys", "top_k": 2})["result"]["content"][0]["text"]
-    assert text.startswith("1. guides/authentication.md:") and "[Authentication > Rotating keys]" in text
+    assert text.splitlines()[1].startswith("1. guides/authentication.md:") and "[Authentication > Rotating keys]" in text
 
 
 def test_search_docs_snippet_width(index):
     narrow = call(index, "search_docs", {"query": "rotate keys", "top_k": 1, "snippet_width": 40})["result"]["content"][0]["text"]
-    narrow_snippet = narrow.splitlines()[1].strip()
+    narrow_snippet = narrow.splitlines()[2].strip()
     assert narrow_snippet.endswith("…") and len(narrow_snippet) <= 42
 
     wide = call(index, "search_docs", {"query": "rotate keys", "top_k": 1, "snippet_width": 500})["result"]["content"][0]["text"]
-    wide_snippet = wide.splitlines()[1].strip()
+    wide_snippet = wide.splitlines()[2].strip()
     assert len(wide_snippet) > len(narrow_snippet)
 
     assert call(index, "search_docs", {"query": "rotate keys", "snippet_width": 0})["result"]["isError"] is True
@@ -120,10 +120,10 @@ def test_min_score_cli_filters_hits_and_all_filtered_is_normal_no_match(tmp_path
     threshold = (hits[0][0] + hits[1][0]) / 2
     args = ["search", "rotate keys", "--root", str(tmp_path), "--format", "json"]
     assert main(args + ["--min-score", str(threshold)]) == 0
-    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)] == ["strong.md"]
+    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)["hits"]] == ["strong.md"]
     assert main(args + ["--min-score", "1000000"]) == 1
     captured = capsys.readouterr()
-    assert json.loads(captured.out) == [] and captured.err == ""
+    assert json.loads(captured.out) == {"total_hits": 0, "hits": []} and captured.err == ""
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "nope"])
@@ -161,7 +161,7 @@ def test_min_score_mcp_rejects_invalid_values(index, value):
 
 def test_cli_search_json(capsys):
     assert main(["search", "rotate keys", "--root", str(EXAMPLES), "--format", "json"]) == 0
-    rows = json.loads(capsys.readouterr().out)
+    rows = json.loads(capsys.readouterr().out)["hits"]
     assert rows[0]["path"] == "guides/authentication.md"
     assert rows[0]["heading"] == "Authentication > Rotating keys"
     assert {"path", "heading", "start_line", "end_line", "score", "snippet"} <= set(rows[0])
@@ -171,7 +171,7 @@ def test_cli_search_json(capsys):
 
 def test_cli_search_json_no_matches(capsys):
     assert main(["search", "zzzz", "--root", str(EXAMPLES), "--format", "json"]) == 1
-    assert json.loads(capsys.readouterr().out) == []
+    assert json.loads(capsys.readouterr().out)["hits"] == []
 
 
 def test_cli_search_path_glob(capsys):
@@ -186,7 +186,7 @@ def test_cli_search_path_glob(capsys):
 
 def test_cli_search_path_glob_json(capsys):
     assert main(["search", "api", "--root", str(EXAMPLES), "--path-glob", "guides/*", "--format", "json"]) == 0
-    rows = json.loads(capsys.readouterr().out)
+    rows = json.loads(capsys.readouterr().out)["hits"]
     assert rows and all(row["path"].startswith("guides/") for row in rows)
 
 
@@ -194,17 +194,18 @@ def test_cli_search_path_glob_no_matches(capsys):
     assert main(["search", "api", "--root", str(EXAMPLES), "--path-glob", "no-such-dir/*"]) == 1
     assert capsys.readouterr().out.strip() == "No matching sections."
     assert main(["search", "api", "--root", str(EXAMPLES), "--path-glob", "no-such-dir/*", "--format", "json"]) == 1
-    assert json.loads(capsys.readouterr().out) == []
+    assert json.loads(capsys.readouterr().out)["hits"] == []
 
 
 def test_cli_search_default_format_is_text(capsys):
     assert main(["search", "rotate keys", "--root", str(EXAMPLES)]) == 0
-    assert capsys.readouterr().out.startswith("1. guides/authentication.md:")
+    assert capsys.readouterr().out.splitlines()[1].startswith("1. guides/authentication.md:")
 
 
 def test_cli_search_rst(capsys):
     assert main(["search", "junction", "--root", str(EXAMPLES)]) == 0
-    result, excerpt = capsys.readouterr().out.splitlines()
+    summary, result, excerpt = capsys.readouterr().out.splitlines()
+    assert summary == "Showing 1 of 1 hits"
     assert result.startswith("1. timetable.rst:11  [Timetable > Weekdays > Express services]")
     assert excerpt.strip() == "The dawn express skips the junction."
 
@@ -264,17 +265,17 @@ def test_cli_search_snippet_width(tmp_path: Path, capsys):
     )
 
     assert main(["search", "alpha", "--root", str(tmp_path), "--format", "json"]) == 0
-    default_rows = json.loads(capsys.readouterr().out)
+    default_rows = json.loads(capsys.readouterr().out)["hits"]
     assert len(default_rows[0]["snippet"]) <= 161
 
     assert main(["search", "alpha", "--root", str(tmp_path), "--format", "json", "--snippet-width", "40"]) == 0
-    narrow_rows = json.loads(capsys.readouterr().out)
+    narrow_rows = json.loads(capsys.readouterr().out)["hits"]
     assert len(narrow_rows[0]["snippet"]) <= 41
     assert len(narrow_rows[0]["snippet"]) < len(default_rows[0]["snippet"])
 
     assert main(["search", "alpha", "--root", str(tmp_path), "--snippet-width", "40"]) == 0
     text_out = capsys.readouterr().out
-    assert len(text_out.splitlines()[1].strip()) <= 41
+    assert len(text_out.splitlines()[2].strip()) <= 41
 
     assert main(["search", "alpha", "--root", str(tmp_path), "--snippet-width", "0"]) == 2
     assert "positive integer" in capsys.readouterr().err
