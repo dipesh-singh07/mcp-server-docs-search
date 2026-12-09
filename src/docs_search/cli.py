@@ -30,10 +30,12 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("serve", help="Run the MCP server on stdio (default)")
     s.add_argument("--root", default=".", help="Docs directory or single supported file to index (default: current directory)")
     s.add_argument("--exclude", action="append", default=None, help="Glob of docs to skip (repeatable)")
+    s.add_argument("--ext", action="append", default=None, help="File extension to index, e.g. .adoc (repeatable)")
     q = sub.add_parser("search", help="Search from the terminal (no MCP client needed)")
     q.add_argument("query")
     q.add_argument("--root", default=".")
     q.add_argument("--exclude", action="append", default=None)
+    q.add_argument("--ext", action="append", default=None, help="File extension to index, e.g. .adoc (repeatable)")
     q.add_argument("-k", "--top-k", type=int, default=5)
     q.add_argument("--min-score", type=_positive_score, default=None, help="Keep hits at or above this positive BM25 score (default: no cutoff)")
     q.add_argument("--path-glob", default=None, help="Only search docs matching this glob, e.g. 'guides/*' (default: search everything)")
@@ -60,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        index = DocsIndex(Path(getattr(args, "root", ".")), getattr(args, "exclude", None))
+        index = DocsIndex(Path(getattr(args, "root", ".")), getattr(args, "exclude", None), extensions=getattr(args, "ext", None))
     except DocsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
