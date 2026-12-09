@@ -30,10 +30,12 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("serve", help="Run the MCP server on stdio (default)")
     s.add_argument("--root", default=".", help="Docs directory or single supported file to index (default: current directory)")
     s.add_argument("--exclude", action="append", default=None, help="Glob of docs to skip (repeatable)")
+    s.add_argument("--verbose", action="store_true", help="Report skipped files and directories on stderr")
     q = sub.add_parser("search", help="Search from the terminal (no MCP client needed)")
     q.add_argument("query")
     q.add_argument("--root", default=".")
     q.add_argument("--exclude", action="append", default=None)
+    q.add_argument("--verbose", action="store_true", help="Report skipped files and directories on stderr")
     q.add_argument("-k", "--top-k", type=int, default=5)
     q.add_argument("--min-score", type=_positive_score, default=None, help="Keep hits at or above this positive BM25 score (default: no cutoff)")
     q.add_argument("--path-glob", default=None, help="Only search docs matching this glob, e.g. 'guides/*' (default: search everything)")
@@ -45,11 +47,13 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--root", default=".")
     r.add_argument("--exclude", action="append", default=None)
     r.add_argument("--heading", default=None, help="Section heading, or 'Parent > Child' breadcrumb")
+    r.add_argument("--verbose", action="store_true", help="Report skipped files and directories on stderr")
     listing = sub.add_parser("list", help="List indexed documents and their headings")
     listing.add_argument("--root", default=".")
     listing.add_argument("--exclude", action="append", default=None)
     listing.add_argument("--path-glob", help="Only list documents matching this glob")
     listing.add_argument("--format", choices=["text", "json"], default="text")
+    listing.add_argument("--verbose", action="store_true", help="Report skipped files and directories on stderr")
     stats = sub.add_parser("stats", help="Summarize indexed documents, sections and characters")
     stats.add_argument("--root", default=".")
     stats.add_argument("--exclude", action="append", default=None)
@@ -59,8 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    on_skip = (
+        (lambda rel, reason: print(f"skipped {rel} ({reason})", file=sys.stderr))
+        if getattr(args, "verbose", False)
+        else None
+    )
     try:
-        index = DocsIndex(Path(getattr(args, "root", ".")), getattr(args, "exclude", None))
+        index = DocsIndex(Path(getattr(args, "root", ".")), getattr(args, "exclude", None), on_skip=on_skip)
     except DocsError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -11,7 +11,7 @@ import math
 import os
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import punctuation
@@ -509,33 +509,74 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return target
 
 
-def iter_docs(root: Path, exclude: list[str] | None = None) -> list[str]:
+def iter_docs(
+    root: Path,
+    exclude: list[str] | None = None,
+    on_skip: Callable[[str, str], None] | None = None,
+) -> list[str]:
     root = root.resolve()
     if root.is_file():
         name = root.name
         if not name.lower().endswith(DOC_EXTENSIONS):
             return []
+        if root.is_symlink():
+            if on_skip:
+                on_skip(name, "symlink")
+            return []
         if exclude and any(fnmatch.fnmatch(name, g) for g in exclude):
+            if on_skip:
+                on_skip(name, "excluded")
             return []
         try:
-            return [name] if root.stat().st_size <= MAX_FILE_BYTES else []
+            if root.stat().st_size > MAX_FILE_BYTES:
+                if on_skip:
+                    on_skip(name, "too large")
+                return []
+            return [name]
         except OSError:
+            if on_skip:
+                on_skip(name, "unreadable")
             return []
     found: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".") and not d.endswith(".egg-info"))
         base = Path(dirpath)
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            full_dir = base / d
+            rel_dir = full_dir.relative_to(root).as_posix()
+            if full_dir.is_symlink():
+                if on_skip:
+                    on_skip(rel_dir, "symlink")
+            elif d.startswith("."):
+                if on_skip:
+                    on_skip(rel_dir, "hidden directory")
+            elif d in SKIP_DIRS or d.endswith(".egg-info"):
+                if on_skip:
+                    on_skip(rel_dir, "ignored directory")
+            else:
+                kept_dirs.append(d)
+        dirnames[:] = kept_dirs
         for name in sorted(filenames):
             full = base / name
             rel = full.relative_to(root).as_posix()
-            if not name.lower().endswith(DOC_EXTENSIONS) or full.is_symlink():
+            if not name.lower().endswith(DOC_EXTENSIONS):
+                continue
+            if full.is_symlink():
+                if on_skip:
+                    on_skip(rel, "symlink")
                 continue
             if exclude and any(fnmatch.fnmatch(rel, g) for g in exclude):
+                if on_skip:
+                    on_skip(rel, "excluded")
                 continue
             try:
                 if full.stat().st_size > MAX_FILE_BYTES:
+                    if on_skip:
+                        on_skip(rel, "too large")
                     continue
             except OSError:
+                if on_skip:
+                    on_skip(rel, "unreadable")
                 continue
             found.append(rel)
     return sorted(found)
@@ -548,7 +589,12 @@ class DocsIndex:
     B = 0.75
     HEADING_WEIGHT = 2
 
-    def __init__(self, root: Path, exclude: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        exclude: list[str] | None = None,
+        on_skip: Callable[[str, str], None] | None = None,
+    ) -> None:
         self.root = root.resolve()
         if not self.root.exists():
             raise DocsError(f"docs root does not exist: {root}")
@@ -564,9 +610,9 @@ class DocsIndex:
         self.df_case: Counter = Counter()
         self.avgdl = 0.0
         self._signature: tuple = ()
-        self.refresh()
+        self.refresh(on_skip=on_skip)
 
-    def _current_signature(self) -> tuple:
+    def _current_signature(self, on_skip: Callable[[str, str], None] | None = None) -> tuple:
         # A selected file must not silently become a directory root or follow a new symlink.
         if self._single_file:
             if not self.root.is_file() or self.root.is_symlink():
@@ -574,14 +620,14 @@ class DocsIndex:
         elif not self.root.is_dir():
             return ()
         sig = []
-        for rel in iter_docs(self.root, self.exclude):
+        for rel in iter_docs(self.root, self.exclude, on_skip=on_skip):
             st = (self._base / rel).stat()
             sig.append((rel, st.st_mtime_ns, st.st_size))
         return tuple(sig)
 
-    def refresh(self, force: bool = False) -> bool:
+    def refresh(self, force: bool = False, on_skip: Callable[[str, str], None] | None = None) -> bool:
         """Rebuild if any doc was added, removed, or modified. Returns True if rebuilt."""
-        sig = self._current_signature()
+        sig = self._current_signature(on_skip=on_skip)
         if sig == self._signature and not force:
             return False
         sections: list[Section] = []
