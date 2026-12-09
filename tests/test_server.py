@@ -296,3 +296,24 @@ def test_cli_list_and_filters(tmp_path, capsys):
 def test_cli_list_empty(tmp_path, capsys):
     assert main(["list", "--root", str(tmp_path), "--format", "json"]) == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+
+def test_case_sensitive_search(tmp_path, capsys):
+    (tmp_path / "ops.md").write_text("# Space\nThe NASA launch window.\n")
+    (tmp_path / "prose.md").write_text("# Guide\nA nasa mention in prose.\n")
+    index = DocsIndex(tmp_path)
+    # Default stays case-insensitive: a mixed-case query still matches.
+    assert {sec.path for _, sec in index.search("Nasa")} == {"ops.md", "prose.md"}
+    # Sensitive run matches exact case only and misses the case-different term.
+    assert [sec.path for _, sec in index.search("NASA", case_sensitive=True)] == ["ops.md"]
+    assert index.search("Nasa", case_sensitive=True) == []
+    # CLI flag and MCP option agree.
+    assert main(["search", "NASA", "--root", str(tmp_path), "--case-sensitive"]) == 0
+    out = capsys.readouterr().out
+    assert "ops.md" in out and "prose.md" not in out
+    assert main(["search", "Nasa", "--root", str(tmp_path), "--case-sensitive"]) == 1
+    capsys.readouterr()
+    text = call(index, "search_docs", {"query": "NASA", "case_sensitive": True})["result"]["content"][0]["text"]
+    assert "ops.md" in text and "prose.md" not in text
+    assert call(index, "search_docs", {"query": "NASA", "case_sensitive": "yes"})["result"]["isError"] is True

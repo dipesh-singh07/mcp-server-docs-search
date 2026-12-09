@@ -23,6 +23,7 @@ STOPWORDS = frozenset(
     "a an and are as at be but by for from has have how i if in into is it its of on or that the this to was were what when where which who why will with you your".split()
 )
 _TOKEN = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
+_TOKEN_CASE = re.compile(_TOKEN.pattern.replace("a-z", "a-zA-Z"))
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ITEM = re.compile(r"( {0,3})([-+*]|([0-9]{1,9})[.)])(?:( +)|$)")
@@ -261,10 +262,15 @@ def _container_content(
     return expanded[pos:], ended, paragraph
 
 
-def tokenize(text: str) -> list[str]:
-    """Lowercase word tokens; keeps identifiers like ``max_tokens`` and ``v1.2`` intact, plus their parts."""
+def tokenize(text: str, case_sensitive: bool = False) -> list[str]:
+    """Word tokens; keeps identifiers like ``max_tokens`` and ``v1.2`` intact, plus their parts.
+
+    Lowercased by default; with ``case_sensitive`` the original case is kept
+    (so ``AND`` the operator is not dropped as the stopword ``and``).
+    """
     out: list[str] = []
-    for tok in _TOKEN.findall(text.lower()):
+    pattern = _TOKEN_CASE if case_sensitive else _TOKEN
+    for tok in pattern.findall(text if case_sensitive else text.lower()):
         if tok in STOPWORDS:
             continue
         out.append(tok)
@@ -281,6 +287,7 @@ class Section:
     end_line: int
     text: str
     tf: Counter = field(default_factory=Counter, repr=False)
+    tf_case: Counter = field(default_factory=Counter, repr=False)
     length: int = 0
     _search_text: str = field(default="", repr=False)
 
@@ -554,6 +561,7 @@ class DocsIndex:
         self.exclude = exclude or []
         self.sections: list[Section] = []
         self.df: Counter = Counter()
+        self.df_case: Counter = Counter()
         self.avgdl = 0.0
         self._signature: tuple = ()
         self.refresh()
@@ -582,12 +590,18 @@ class DocsIndex:
             for sec in split_sections(rel, text):
                 toks = tokenize(sec._search_text) + tokenize(sec.heading) * self.HEADING_WEIGHT + tokenize(Path(rel).stem)
                 sec.tf = Counter(toks)
+                toks_case = (tokenize(sec._search_text, True)
+                             + tokenize(sec.heading, True) * self.HEADING_WEIGHT
+                             + tokenize(Path(rel).stem, True))
+                sec.tf_case = Counter(toks_case)
                 sec.length = len(toks)
                 sections.append(sec)
         self.sections = sections
         self.df = Counter()
+        self.df_case = Counter()
         for sec in sections:
             self.df.update(sec.tf.keys())
+            self.df_case.update(sec.tf_case.keys())
         self.avgdl = (sum(s.length for s in sections) / len(sections)) if sections else 0.0
         self._signature = sig
         return True
@@ -618,12 +632,15 @@ class DocsIndex:
         return headings
 
     def search(self, query: str, top_k: int = 5, path_glob: str | None = None,
-               min_score: float | None = None) -> list[tuple[float, Section]]:
+               min_score: float | None = None,
+               case_sensitive: bool = False) -> list[tuple[float, Section]]:
         """Return the top matching sections, preserving the list-based API."""
-        return self.search_with_total(query, top_k, path_glob, min_score)[0]
+        return self.search_with_total(query, top_k, path_glob, min_score,
+                                      case_sensitive=case_sensitive)[0]
 
     def search_with_total(self, query: str, top_k: int = 5, path_glob: str | None = None,
-                          min_score: float | None = None) -> tuple[list[tuple[float, Section]], int]:
+                          min_score: float | None = None,
+                          case_sensitive: bool = False) -> tuple[list[tuple[float, Section]], int]:
         """Return top hits and the filtered match count before truncation."""
         if min_score is not None:
             try:
@@ -635,7 +652,7 @@ class DocsIndex:
             except (ValueError, OverflowError) as exc:
                 raise DocsError("min_score must be a positive finite number") from exc
         self.refresh()
-        terms = list(dict.fromkeys(tokenize(query)))
+        terms = list(dict.fromkeys(tokenize(query, case_sensitive)))
         if not terms or not self.sections:
             return [], 0
         n = len(self.sections)
@@ -644,11 +661,13 @@ class DocsIndex:
             if path_glob and not fnmatch.fnmatch(sec.path, path_glob):
                 continue
             score = 0.0
+            tf = sec.tf_case if case_sensitive else sec.tf
+            df = self.df_case if case_sensitive else self.df
             for t in terms:
-                f = sec.tf.get(t, 0)
+                f = tf.get(t, 0)
                 if not f:
                     continue
-                idf = math.log(1 + (n - self.df[t] + 0.5) / (self.df[t] + 0.5))
+                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
                 denom = f + self.K1 * (1 - self.B + self.B * sec.length / (self.avgdl or 1))
                 score += idf * f * (self.K1 + 1) / denom
             if score > 0 and (min_score is None or score >= min_score):
@@ -673,12 +692,13 @@ class DocsIndex:
         raise DocsError(f"heading {heading!r} not found in {rel}")
 
 
-def snippet(sec: Section, query: str, width: int = 240) -> str:
+def snippet(sec: Section, query: str, width: int = 240,
+            case_sensitive: bool = False) -> str:
     """A short excerpt around the first query term in the section."""
     flat = " ".join(sec.text.split())
-    terms = tokenize(query)
-    low = flat.lower()
-    pos = min((low.find(t) for t in terms if low.find(t) >= 0), default=0)
+    terms = tokenize(query, case_sensitive)
+    haystack = flat if case_sensitive else flat.lower()
+    pos = min((haystack.find(t) for t in terms if haystack.find(t) >= 0), default=0)
     start = max(0, pos - width // 3)
     piece = flat[start : start + width]
     return ("…" if start else "") + piece + ("…" if start + width < len(flat) else "")

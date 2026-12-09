@@ -101,6 +101,12 @@ It works with both `--format text` and `--format json`. A glob that matches noth
 
 Use `--snippet-width` (default `160`) to control the maximum snippet length in both `--format text` and `--format json`.
 
+Search is case-insensitive by default. Add `--case-sensitive` (or `case_sensitive: true` on `search_docs`) to match query terms with exact case, so `AND` the operator does not match `and` in prose:
+
+```bash
+mcp-server-docs-search search "AND" --root ./docs --case-sensitive
+```
+
 To drop weak hits, set a positive finite BM25 cutoff with `--min-score` (or
 `min_score` on `search_docs`). Scores equal to the threshold are kept; leaving
 it unset preserves the current results. Filtering uses the full score before
@@ -146,7 +152,7 @@ mcp-server-docs-search serve --root ./docs/guide.md
 
 | Tool | Arguments | What it returns |
 | --- | --- | --- |
-| `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240), `min_score` (optional positive score) | Total hit count and ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
+| `search_docs` | `query`, `top_k` (default 5), `path_glob`, `snippet_width` (default 240), `min_score` (optional positive score), `case_sensitive` (default false) | Total hit count and ranked sections: `path:start-end [Heading > Sub]`, score, snippet |
 | `read_doc` | `path`, optional `heading` | The whole doc, or one section by heading or `Parent > Child` breadcrumb |
 | `list_docs` | optional `path_glob` | Every indexed doc and its section headings |
 | `index_stats` | None | JSON document, section and stored-section character counts for the current root/exclusions |

@@ -38,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--min-score", type=_positive_score, default=None, help="Keep hits at or above this positive BM25 score (default: no cutoff)")
     q.add_argument("--path-glob", default=None, help="Only search docs matching this glob, e.g. 'guides/*' (default: search everything)")
     q.add_argument("--format", choices=["text", "json"], default="text", help="Output format (default: text)")
+    q.add_argument("--case-sensitive", action="store_true", help="Match query terms with exact case (default: case-insensitive)")
     q.add_argument("--snippet-width", type=int, default=160, help="Maximum snippet width in characters (default: 160)")
     r = sub.add_parser("read", help="Read a doc, or one section of it (no MCP client needed)")
     r.add_argument("path", help="Doc path relative to a directory root, or the selected file's basename")
@@ -96,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.snippet_width <= 0:
             print("error: --snippet-width must be a positive integer", file=sys.stderr)
             return 2
-        hits, total = index.search_with_total(args.query, args.top_k, args.path_glob, min_score=args.min_score)
+        hits, total = index.search_with_total(args.query, args.top_k, args.path_glob, min_score=args.min_score, case_sensitive=args.case_sensitive)
         if args.format == "json":
             print(json.dumps(
                 {"total_hits": total, "hits": [
@@ -106,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
                         "start_line": sec.start_line,
                         "end_line": sec.end_line,
                         "score": round(score, 2),
-                        "snippet": snippet(sec, args.query, args.snippet_width),
+                        "snippet": snippet(sec, args.query, args.snippet_width, case_sensitive=args.case_sensitive),
                     }
                     for score, sec in hits
                 ]},
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Showing {len(hits)} of {total} hits")
         for rank, (score, sec) in enumerate(hits, 1):
             print(f"{rank}. {sec.path}:{sec.start_line}  [{sec.heading or '(top of file)'}]  score={score:.2f}")
-            print(f"   {snippet(sec, args.query, args.snippet_width)}")
+            print(f"   {snippet(sec, args.query, args.snippet_width, case_sensitive=args.case_sensitive)}")
         return 0
     print(f"mcp-server-docs-search: indexed {len(index.doc_paths)} docs, {len(index.sections)} sections under {index.root}", file=sys.stderr)
     serve(index)

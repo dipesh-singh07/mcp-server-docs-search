@@ -23,6 +23,7 @@ TOOLS: list[dict[str, Any]] = [
                 "path_glob": {"type": "string", "description": "Only search docs matching this glob, e.g. 'guides/*'"},
                 "snippet_width": {"type": "integer", "minimum": 1, "description": "Maximum character width for each snippet (default 240)"},
                 "min_score": {"type": "number", "exclusiveMinimum": 0, "description": "Only return hits at or above this BM25 score (default: no cutoff)"},
+                "case_sensitive": {"type": "boolean", "description": "Match query terms with exact case (default false: case-insensitive)"},
             },
             "required": ["query"],
         },
@@ -68,9 +69,12 @@ def call_tool(index: DocsIndex, name: str, args: dict[str, Any]) -> dict[str, An
             snippet_width = int(raw_width)
             if snippet_width <= 0:
                 raise ValueError("snippet_width must be a positive integer")
+            case_sensitive = args.get("case_sensitive", False)
+            if not isinstance(case_sensitive, bool):
+                raise ValueError("case_sensitive must be a boolean")
             if "min_score" in args and args["min_score"] is None:
                 raise ValueError("min_score must be a positive finite number")
-            hits, total = index.search_with_total(query, int(args.get("top_k", 5)), args.get("path_glob"), min_score=args.get("min_score"))
+            hits, total = index.search_with_total(query, int(args.get("top_k", 5)), args.get("path_glob"), min_score=args.get("min_score"), case_sensitive=case_sensitive)
             if not hits:
                 result = _text("No matching sections.")
                 result["structuredContent"] = {"total_hits": total}
@@ -78,7 +82,7 @@ def call_tool(index: DocsIndex, name: str, args: dict[str, Any]) -> dict[str, An
             parts = [f"Showing {len(hits)} of {total} hits"]
             for rank, (score, sec) in enumerate(hits, 1):
                 title = sec.heading or "(top of file)"
-                parts.append(f"{rank}. {sec.path}:{sec.start_line}-{sec.end_line}  [{title}]  score={score:.2f}\n   {snippet(sec, query, width=snippet_width)}")
+                parts.append(f"{rank}. {sec.path}:{sec.start_line}-{sec.end_line}  [{title}]  score={score:.2f}\n   {snippet(sec, query, width=snippet_width, case_sensitive=case_sensitive)}")
             result = _text("\n".join(parts))
             result["structuredContent"] = {"total_hits": total}
             return result
