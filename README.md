@@ -202,7 +202,7 @@ Thanks to everyone who has contributed:
 - [@Sonike](https://github.com/Sonike) — skip YAML front matter when indexing
 - [@chenxiaokeng666-prog](https://github.com/chenxiaokeng666-prog) — underlined reStructuredText section headings
 - [@suirindo](https://github.com/suirindo) — ranking test for multi-word headings
-- [@hasan2733](https://github.com/hasan2733) — `search --format json`, HTML comment stripping, `--path-glob`, image alt-text indexing, and the `read` CLI command
+- [@hasan2733](https://github.com/hasan2733) — `search --format json`, HTML comment stripping, `--path-glob`, image alt-text indexing, the `read` CLI command, and `--case-sensitive` search
 - [@Abh-ui925](https://github.com/Abh-ui925) — Setext Markdown headings
 - [@s1reyash](https://github.com/s1reyash) — `search --snippet-width`
 - [@Divyanshgupta2580](https://github.com/Divyanshgupta2580) — optional `snippet_width` on the `search_docs` tool
