@@ -448,6 +448,22 @@ def _expand_image_alt_text(lines: list[str], fences: list[bool]) -> list[str]:
     return expanded
 
 
+_FM_TITLE = re.compile(r"^title\s*:\s*(.+?)\s*$")
+
+
+def _frontmatter_title(fm_lines: list[str]) -> str:
+    """Return a plain or quoted `title:` value from leading YAML front matter."""
+    for line in fm_lines:
+        match = _FM_TITLE.match(line)
+        if not match:
+            continue
+        raw = match.group(1).strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
+            raw = raw[1:-1]
+        return raw.strip()
+    return ""
+
+
 def split_sections(path: str, text: str) -> list[Section]:
     """Split one document at Markdown or reStructuredText section headings."""
     lines = text.splitlines()
@@ -456,10 +472,12 @@ def split_sections(path: str, text: str) -> list[Section]:
     stack: list[tuple[int, str]] = []
 
     body_start = 0
+    frontmatter_title = ""
     if lines and lines[0].removeprefix("\ufeff").rstrip() == "---":
         for i in range(1, len(lines)):
             if lines[i].rstrip() == "---":
                 body_start = i + 1
+                frontmatter_title = _frontmatter_title(lines[1:i])
                 break
 
     is_markdown = path.lower().endswith((".md", ".mdx", ".markdown"))
@@ -480,11 +498,12 @@ def split_sections(path: str, text: str) -> list[Section]:
         if is_rst
         else _markdown_headings(visible, fences, allow_setext=is_markdown)
     )
-    cur_heading, cur_start = "", body_start
+    cur_heading, cur_start = frontmatter_title, body_start
+    seen_heading = False
 
     def flush(end: int) -> None:
         body = "\n".join(display[body_start:end]).strip()
-        if body or cur_heading:
+        if body or (cur_heading and seen_heading):
             sections.append(Section(path, cur_heading, cur_start + 1, end, body,
                                     _search_text="\n".join(scoring[body_start:end])))
 
@@ -492,6 +511,7 @@ def split_sections(path: str, text: str) -> list[Section]:
         if i < body_start:
             continue
         flush(i)
+        seen_heading = True
         while stack and stack[-1][0] >= level:
             stack.pop()
         stack.append((level, title))
