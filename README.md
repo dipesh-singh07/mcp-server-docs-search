@@ -159,8 +159,8 @@ mcp-server-docs-search serve --root ./docs/guide.md
 
 ## How it works
 
-- Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root`, skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB (pass `--verbose` to `serve`, `search`, `read`, or `list` to report skipped paths and reasons on stderr).
-- Skips leading YAML front matter delimited by `---` when indexing, preserving the original line numbers.
+- Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root` by default (use repeatable `--ext`, e.g. `--ext .adoc`, on `serve` or `search` to override), skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB (pass `--verbose` to `serve`, `search`, `read`, or `list` to report skipped paths and reasons on stderr).
+- Skips leading YAML front matter delimited by `---` when indexing, preserving the original line numbers, and uses a front matter `title:` as the opening section's heading when present.
 - Strips HTML comments (`<!-- ... -->`, including multi-line ones) when indexing, so hidden notes and `{#anchors}` never match a search. Line numbers still match the source file.
 - Treats Markdown image alt text (and an optional title) as searchable words when indexing, so a term that only appears in a figure like `![Rotate access keys](images/rotate.png)` finds the page. The image path itself is not indexed, the source file is unchanged, and line numbers still match.
 - Excludes fenced code blocks (backticks or tildes, including language tags) from scoring, while preserving code in section text and `read` output. A closing fence must use the same marker and be at least as long as its opener; shorter or different markers stay inside the block. Fence indentation is relative to its list item when nested in a list. An unclosed fence excludes code until its list container ends or the document ends. Unfenced indented code stays searchable.
@@ -215,6 +215,7 @@ Thanks to everyone who has contributed:
 
 ## More from metraflaxtech-png
 
+- [claude-code-hooks-starter](https://github.com/metraflaxtech-png/claude-code-hooks-starter): tested Claude Code hooks that block secret-file edits, auto-format after edits, and run tests on Stop
 - [mcp-server-test-runner](https://github.com/metraflaxtech-png/mcp-server-test-runner): MCP server that lets AI coding agents run your tests (pytest, go test, cargo, Jest, Vitest) and get structured failures
 - [agent-toolbelt](https://github.com/metraflaxtech-png/agent-toolbelt): ready-to-use skills, rules, and prompts for AI coding agents (Claude Code, Cursor, AGENTS.md)
 - [prompttest](https://github.com/metraflaxtech-png/prompttest): regression-test LLM prompts with YAML suites in CI

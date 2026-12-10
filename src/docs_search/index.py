@@ -11,7 +11,7 @@ import math
 import os
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import punctuation
@@ -448,6 +448,22 @@ def _expand_image_alt_text(lines: list[str], fences: list[bool]) -> list[str]:
     return expanded
 
 
+_FM_TITLE = re.compile(r"^title\s*:\s*(.+?)\s*$")
+
+
+def _frontmatter_title(fm_lines: list[str]) -> str:
+    """Return a plain or quoted `title:` value from leading YAML front matter."""
+    for line in fm_lines:
+        match = _FM_TITLE.match(line)
+        if not match:
+            continue
+        raw = match.group(1).strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ('"', "'"):
+            raw = raw[1:-1]
+        return raw.strip()
+    return ""
+
+
 def split_sections(path: str, text: str) -> list[Section]:
     """Split one document at Markdown or reStructuredText section headings."""
     lines = text.splitlines()
@@ -456,10 +472,12 @@ def split_sections(path: str, text: str) -> list[Section]:
     stack: list[tuple[int, str]] = []
 
     body_start = 0
+    frontmatter_title = ""
     if lines and lines[0].removeprefix("\ufeff").rstrip() == "---":
         for i in range(1, len(lines)):
             if lines[i].rstrip() == "---":
                 body_start = i + 1
+                frontmatter_title = _frontmatter_title(lines[1:i])
                 break
 
     is_markdown = path.lower().endswith((".md", ".mdx", ".markdown"))
@@ -480,11 +498,12 @@ def split_sections(path: str, text: str) -> list[Section]:
         if is_rst
         else _markdown_headings(visible, fences, allow_setext=is_markdown)
     )
-    cur_heading, cur_start = "", body_start
+    cur_heading, cur_start = frontmatter_title, body_start
+    seen_heading = False
 
     def flush(end: int) -> None:
         body = "\n".join(display[body_start:end]).strip()
-        if body or cur_heading:
+        if body or (cur_heading and seen_heading):
             sections.append(Section(path, cur_heading, cur_start + 1, end, body,
                                     _search_text="\n".join(scoring[body_start:end])))
 
@@ -492,6 +511,7 @@ def split_sections(path: str, text: str) -> list[Section]:
         if i < body_start:
             continue
         flush(i)
+        seen_heading = True
         while stack and stack[-1][0] >= level:
             stack.pop()
         stack.append((level, title))
@@ -509,15 +529,35 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return target
 
 
+def normalize_extensions(extensions: Iterable[str] | None) -> tuple[str, ...]:
+    """Normalize user-supplied file extensions (e.g. 'adoc' -> '.adoc')."""
+    if extensions is None:
+        return DOC_EXTENSIONS
+    normalized: list[str] = []
+    for raw in extensions:
+        ext = raw.strip().lower()
+        if not ext or ext == ".":
+            raise DocsError(f"invalid file extension: {raw!r}")
+        if not ext.startswith("."):
+            ext = f".{ext}"
+        if ext not in normalized:
+            normalized.append(ext)
+    if not normalized:
+        raise DocsError("at least one file extension must be specified")
+    return tuple(normalized)
+
+
 def iter_docs(
     root: Path,
     exclude: list[str] | None = None,
+    extensions: Iterable[str] | None = None,
     on_skip: Callable[[str, str], None] | None = None,
 ) -> list[str]:
+    exts = normalize_extensions(extensions)
     root = root.resolve()
     if root.is_file():
         name = root.name
-        if not name.lower().endswith(DOC_EXTENSIONS):
+        if not name.lower().endswith(exts):
             return []
         if root.is_symlink():
             if on_skip:
@@ -559,7 +599,7 @@ def iter_docs(
         for name in sorted(filenames):
             full = base / name
             rel = full.relative_to(root).as_posix()
-            if not name.lower().endswith(DOC_EXTENSIONS):
+            if not name.lower().endswith(exts):
                 continue
             if full.is_symlink():
                 if on_skip:
@@ -593,13 +633,15 @@ class DocsIndex:
         self,
         root: Path,
         exclude: list[str] | None = None,
+        extensions: Iterable[str] | None = None,
         on_skip: Callable[[str, str], None] | None = None,
     ) -> None:
+        self.extensions = normalize_extensions(extensions)
         self.root = root.resolve()
         if not self.root.exists():
             raise DocsError(f"docs root does not exist: {root}")
         self._single_file = self.root.is_file()
-        if self._single_file and not self.root.name.lower().endswith(DOC_EXTENSIONS):
+        if self._single_file and not self.root.name.lower().endswith(self.extensions):
             raise DocsError(f"unsupported documentation file type: {root}")
         if not self._single_file and not self.root.is_dir():
             raise DocsError(f"docs root is not a file or directory: {root}")
@@ -620,7 +662,7 @@ class DocsIndex:
         elif not self.root.is_dir():
             return ()
         sig = []
-        for rel in iter_docs(self.root, self.exclude, on_skip=on_skip):
+        for rel in iter_docs(self.root, self.exclude, self.extensions, on_skip=on_skip):
             st = (self._base / rel).stat()
             sig.append((rel, st.st_mtime_ns, st.st_size))
         return tuple(sig)
