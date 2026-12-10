@@ -159,7 +159,7 @@ mcp-server-docs-search serve --root ./docs/guide.md
 
 ## How it works
 
-- Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root`, skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB.
+- Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root` by default (use repeatable `--ext`, e.g. `--ext .adoc`, on `serve` or `search` to override), skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB.
 - Skips leading YAML front matter delimited by `---` when indexing, preserving the original line numbers.
 - Strips HTML comments (`<!-- ... -->`, including multi-line ones) when indexing, so hidden notes and `{#anchors}` never match a search. Line numbers still match the source file.
 - Treats Markdown image alt text (and an optional title) as searchable words when indexing, so a term that only appears in a figure like `![Rotate access keys](images/rotate.png)` finds the page. The image path itself is not indexed, the source file is unchanged, and line numbers still match.

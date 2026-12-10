@@ -11,7 +11,7 @@ import math
 import os
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import punctuation
@@ -509,11 +509,34 @@ def resolve_inside(root: Path, rel: str) -> Path:
     return target
 
 
-def iter_docs(root: Path, exclude: list[str] | None = None) -> list[str]:
+def normalize_extensions(extensions: Iterable[str] | None) -> tuple[str, ...]:
+    """Normalize user-supplied file extensions (e.g. 'adoc' -> '.adoc')."""
+    if extensions is None:
+        return DOC_EXTENSIONS
+    normalized: list[str] = []
+    for raw in extensions:
+        ext = raw.strip().lower()
+        if not ext or ext == ".":
+            raise DocsError(f"invalid file extension: {raw!r}")
+        if not ext.startswith("."):
+            ext = f".{ext}"
+        if ext not in normalized:
+            normalized.append(ext)
+    if not normalized:
+        raise DocsError("at least one file extension must be specified")
+    return tuple(normalized)
+
+
+def iter_docs(
+    root: Path,
+    exclude: list[str] | None = None,
+    extensions: Iterable[str] | None = None,
+) -> list[str]:
+    exts = normalize_extensions(extensions)
     root = root.resolve()
     if root.is_file():
         name = root.name
-        if not name.lower().endswith(DOC_EXTENSIONS):
+        if not name.lower().endswith(exts):
             return []
         if exclude and any(fnmatch.fnmatch(name, g) for g in exclude):
             return []
@@ -528,7 +551,7 @@ def iter_docs(root: Path, exclude: list[str] | None = None) -> list[str]:
         for name in sorted(filenames):
             full = base / name
             rel = full.relative_to(root).as_posix()
-            if not name.lower().endswith(DOC_EXTENSIONS) or full.is_symlink():
+            if not name.lower().endswith(exts) or full.is_symlink():
                 continue
             if exclude and any(fnmatch.fnmatch(rel, g) for g in exclude):
                 continue
@@ -548,12 +571,18 @@ class DocsIndex:
     B = 0.75
     HEADING_WEIGHT = 2
 
-    def __init__(self, root: Path, exclude: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        exclude: list[str] | None = None,
+        extensions: Iterable[str] | None = None,
+    ) -> None:
+        self.extensions = normalize_extensions(extensions)
         self.root = root.resolve()
         if not self.root.exists():
             raise DocsError(f"docs root does not exist: {root}")
         self._single_file = self.root.is_file()
-        if self._single_file and not self.root.name.lower().endswith(DOC_EXTENSIONS):
+        if self._single_file and not self.root.name.lower().endswith(self.extensions):
             raise DocsError(f"unsupported documentation file type: {root}")
         if not self._single_file and not self.root.is_dir():
             raise DocsError(f"docs root is not a file or directory: {root}")
@@ -574,7 +603,7 @@ class DocsIndex:
         elif not self.root.is_dir():
             return ()
         sig = []
-        for rel in iter_docs(self.root, self.exclude):
+        for rel in iter_docs(self.root, self.exclude, self.extensions):
             st = (self._base / rel).stat()
             sig.append((rel, st.st_mtime_ns, st.st_size))
         return tuple(sig)
