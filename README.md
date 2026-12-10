@@ -206,7 +206,7 @@ Thanks to everyone who has contributed:
 - [@Abh-ui925](https://github.com/Abh-ui925) — Setext Markdown headings
 - [@s1reyash](https://github.com/s1reyash) — `search --snippet-width`
 - [@Divyanshgupta2580](https://github.com/Divyanshgupta2580) — optional `snippet_width` on the `search_docs` tool
-- [@dipesh-singh07](https://github.com/dipesh-singh07) — `list` CLI command
+- [@dipesh-singh07](https://github.com/dipesh-singh07) — `list` CLI command, the repeatable `--ext` option, front matter `title:` as the opening section heading, and `--verbose` skipped-file reporting
 - [@mangeshraut712](https://github.com/mangeshraut712) — CommonMark-accurate fenced-code scoring (including blockquotes), single-file `--root`, `search --min-score`, search hit totals, and `stats` / `index_stats`
 
 ## License
