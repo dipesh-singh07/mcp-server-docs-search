@@ -159,7 +159,7 @@ mcp-server-docs-search serve --root ./docs/guide.md
 
 ## How it works
 
-- Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root`, skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB.
+- Indexes `.md`, `.mdx`, `.markdown`, `.rst`, and `.txt` under `--root` by default (use repeatable `--ext`, e.g. `--ext .adoc`, on `serve` or `search` to override), skipping hidden folders, `node_modules`, virtualenvs, build output, and files over 1 MB.
 - Skips leading YAML front matter delimited by `---` when indexing, preserving the original line numbers, and uses a front matter `title:` as the opening section's heading when present.
 - Strips HTML comments (`<!-- ... -->`, including multi-line ones) when indexing, so hidden notes and `{#anchors}` never match a search. Line numbers still match the source file.
 - Treats Markdown image alt text (and an optional title) as searchable words when indexing, so a term that only appears in a figure like `![Rotate access keys](images/rotate.png)` finds the page. The image path itself is not indexed, the source file is unchanged, and line numbers still match.
@@ -215,6 +215,7 @@ Thanks to everyone who has contributed:
 
 ## More from metraflaxtech-png
 
+- [claude-code-hooks-starter](https://github.com/metraflaxtech-png/claude-code-hooks-starter): tested Claude Code hooks that block secret-file edits, auto-format after edits, and run tests on Stop
 - [mcp-server-test-runner](https://github.com/metraflaxtech-png/mcp-server-test-runner): MCP server that lets AI coding agents run your tests (pytest, go test, cargo, Jest, Vitest) and get structured failures
 - [agent-toolbelt](https://github.com/metraflaxtech-png/agent-toolbelt): ready-to-use skills, rules, and prompts for AI coding agents (Claude Code, Cursor, AGENTS.md)
 - [prompttest](https://github.com/metraflaxtech-png/prompttest): regression-test LLM prompts with YAML suites in CI
